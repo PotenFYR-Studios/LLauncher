@@ -43,6 +43,7 @@ windows-sys = { version = "0.101", features = [
 
 [profile.release]
 opt-level = 3
+# Thin LTO with the default parallel codegen units: much faster to build than
+# codegen-units = 1, with no noticeable difference for a launcher.
 lto = "thin"
-codegen-units = 1
 strip = true

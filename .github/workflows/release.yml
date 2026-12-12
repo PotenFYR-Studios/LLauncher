@@ -47,6 +47,30 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "### 🏷️ Version v$version" >> "$GITHUB_STEP_SUMMARY"
 
+  # Tests run once, on Linux, in parallel with the builds. Running them inside
+  # every build job meant a full extra debug compile per platform; CI already
+  # tests Linux and Windows on every branch and pull request.
+  test:
+    name: 🧪 Test
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev libudev-dev libfontconfig1-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: test
+
+      - name: 🧪 Test
+        run: cargo test --locked
+
   build:
     name: ${{ matrix.name }}
     needs: meta
@@ -80,9 +104,6 @@ jobs:
         with:
           key: ${{ matrix.target }}
 
-      - name: 🧪 Test
-        run: cargo test --locked --target ${{ matrix.target }}
-
       - name: 🔨 Build
         run: cargo build --locked --release --target ${{ matrix.target }}
 
@@ -114,10 +135,10 @@ jobs:
 
   publish:
     name: 🚀 Publish
-    needs: [meta, build]
-    # Publish when the required builds passed (the optional ARM64 Windows
-    # build may fail without blocking the release).
-    if: ${{ !cancelled() && needs.meta.result == 'success' }}
+    needs: [meta, test, build]
+    # Publish when the tests and the required builds passed (the optional ARM64
+    # Windows build may fail without blocking the release).
+    if: ${{ !cancelled() && needs.meta.result == 'success' && needs.test.result == 'success' }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

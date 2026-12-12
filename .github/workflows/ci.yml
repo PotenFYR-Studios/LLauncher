@@ -3,7 +3,15 @@ name: CI
 on:
   push:
     branches-ignore: [main, master]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - ".github/ISSUE_TEMPLATE/**"
   pull_request:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - ".github/ISSUE_TEMPLATE/**"
   workflow_dispatch:
 
 concurrency:
@@ -46,5 +54,7 @@ jobs:
         run: cargo clippy --locked
         continue-on-error: true
 
+      # A debug build reuses what the tests already compiled. The optimized
+      # release build only runs in the release workflow.
       - name: 🔨 Build
-        run: cargo build --locked --release
+        run: cargo build --locked

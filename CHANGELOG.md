@@ -7,6 +7,17 @@ Conventional Commits by `.github/scripts/changelog.sh`.
 
 ## [Unreleased]
 
+### Changed
+
+- New doodle logo: a fuller palm, a larger retro sun and a bolder play
+  button, with less wobble so it stays readable at tray and sidebar sizes.
+  `assets/logo-gen.py` regenerates it exactly (variant b, seed 23).
+- Faster release workflow: tests run once in their own job alongside the
+  builds instead of a full extra debug compile on every platform; the
+  release profile uses the default parallel codegen units with thin LTO.
+- CI skips documentation-only changes and no longer does a second, release
+  build after the tests.
+
 ### Changed (repo hygiene)
 
 - Repository conventions aligned with the PotenFYR org: README header, badges,
