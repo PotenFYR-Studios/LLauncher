@@ -1,0 +1,30 @@
+name: ❓ Question
+description: Ask how something works before opening a feature request or bug report
+labels: [question]
+title: "[Question]: "
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: Be specific; include the page, option, flag or build involved.
+      placeholder: |
+        Can two builds share saves while keeping their own shader caches?
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: What have you tried?
+      description: Which parts of the README did you check, and what did you try on your machine?
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: confirmation
+    attributes:
+      label: Before asking
+      options:
+        - label: I checked the [README](https://github.com/PotenFYR-Studios/LLauncher#readme) and existing issues and discussions
+          required: true

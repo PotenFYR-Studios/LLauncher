@@ -1,0 +1,79 @@
+// Palette, type scale and shared data types.
+
+import "../assets/fonts/Inter-Medium.ttf";
+import "../assets/fonts/Inter-Bold.ttf";
+import "../assets/fonts/Inter-ExtraBold.ttf";
+import "../assets/fonts/Phosphor-Regular.ttf";
+
+// Tones used by chips, dots and values.
+// 0 muted · 1 good · 2 warn · 3 bad · 4 accent · 5 info (blue) · 8 text.
+// One accent, one supporting blue; everything else is neutral (6 and 7 render as muted).
+export global Theme {
+    out property <color> bg: #0c0d11;
+    out property <color> sidebar: #101116;
+    out property <color> surface: #15161c;
+    out property <color> surface-2: #1a1c23;
+    out property <color> surface-3: #21242d;
+    out property <color> hover: #262a34;
+    out property <color> line: #24272f;
+    out property <color> line-strong: #33363f;
+    out property <color> text: #eceef2;
+    out property <color> text-dim: #b3b7c2;
+    out property <color> muted: #868b97;
+    out property <color> faint: #5d616c;
+    out property <color> accent: #ff4f8b;
+    out property <color> accent-2: #ff4f8b;
+    out property <color> cyan: #7cb8ff;
+    out property <color> violet: #9b7bff;
+    out property <color> orange: #ffa24a;
+    out property <color> good: #3ddc97;
+    out property <color> warn: #ffbf47;
+    out property <color> bad: #ff5470;
+    out property <length> radius: 10px;
+    out property <length> radius-sm: 7px;
+    out property <length> pad: 20px;
+    in property <bool> animate: true;
+    out property <string> icon-font: "Phosphor";
+
+    public pure function tone(t: int) -> color {
+        if t == 1 { return good; }
+        if t == 2 { return warn; }
+        if t == 3 { return bad; }
+        if t == 4 { return accent; }
+        if t == 5 { return cyan; }
+        if t == 8 { return text; }
+        return muted;
+    }
+}
+
+export struct Chip { text: string, tone: int }
+export struct Stat { label: string, value: string, tone: int, note: string }
+// One fact in an info list. note: a small tag after the value; tone colours
+// it like a chip (Theme.tone); hint: a second line under the key.
+export struct KV { key: string, value: string, mono: bool, note: string, tone: int, hint: string }
+export struct ProfileRow { label: string, var: string, value: string }
+export struct NavEntry { id: string, label: string, icon: string, badge: string, badge-tone: int, enabled: bool }
+export struct SubTab { id: string, label: string, enabled: bool }
+export struct LogLine { text: string, tone: int }
+
+// One option row. kind: 0 choice, 1 on/off, 2 free text/number.
+export struct Opt {
+    key: string,
+    label: string,
+    desc: string,
+    values: [string],
+    index: int,
+    value: string,
+    source: string,
+    source-tone: int,
+    restart: bool,
+    enabled: bool,
+    reason: string,
+    kind: int,
+    resettable: bool,
+    changed: bool,
+    conflict: string,
+    fix: string,
+}
+
+export struct OptGroup { title: string, note: string, options: [Opt] }

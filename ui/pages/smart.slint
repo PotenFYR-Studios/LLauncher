@@ -1,0 +1,150 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "../icons.slint";
+import { Card, Btn, ChipView, ChipRow, StatRow, Meter, IconText, Muted, Mono } from "../widgets.slint";
+import { Ui } from "../data.slint";
+
+export component SmartPage inherits VerticalLayout {
+    spacing: 16px;
+    Card {
+        title: "This PC";
+        icon: Icon.cpu;
+        StatRow { stats: Ui.pc-stats; }
+        for g in Ui.gpus: Rectangle {
+            border-radius: 10px;
+            background: Theme.surface-2;
+            border-width: 1px;
+            border-color: g.render ? Theme.accent : Theme.line;
+            HorizontalLayout {
+                padding: 14px;
+                spacing: 14px;
+                IconText { text: Icon.graphics-card; font-size: 24px; color: g.render ? Theme.accent : Theme.text-dim; vertical-alignment: top; }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 7px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: g.short; font-size: 15px; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+                        if g.render: ChipView { text: "renders the game"; tone: 4; }
+                        ChipRow { chips: g.chips; }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Meter { width: 240px; value: g.score; tone: g.render ? 4 : 5; y: 0; }
+                        Text { text: g.score-text; font-size: 12px; font-weight: 700; color: Theme.text-dim; vertical-alignment: center; }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    Text { text: g.features; font-size: 12px; color: Theme.text-dim; wrap: word-wrap; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    if g.pinned: Btn { text: "Unpin"; icon: Icon.push-pin; small: true; clicked => { Ui.act("unpin-gpu", ""); } }
+                    if !g.pinned && !g.render: Btn { text: "Render on this"; icon: Icon.push-pin; small: true; clicked => { Ui.act("pin-gpu", g.name); } }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            if Ui.multi-gpu: Muted { text: "The fastest card is picked by model, not memory size. Pin another one to override; the launch then routes Proton to it."; horizontal-stretch: 1; }
+            if !Ui.multi-gpu: Rectangle { horizontal-stretch: 1; }
+            Btn { text: "Re-detect"; icon: Icon.arrow-clockwise; small: true; clicked => { Ui.act("redetect-hw", ""); } }
+        }
+    }
+    Card {
+        title: "Goal";
+        icon: Icon.gauge;
+        HorizontalLayout {
+            spacing: 8px;
+            for g in Ui.goals: Rectangle {
+                property <bool> on: g.id == Ui.goal;
+                height: 44px;
+                horizontal-stretch: 1;
+                border-radius: 10px;
+                background: ta.has-hover ? Theme.surface-3 : Theme.surface-2;
+                border-width: 1px;
+                border-color: on ? Theme.accent : Theme.line;
+                animate background { duration: Theme.animate ? 120ms : 0ms; }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    IconText { text: g.icon; color: on ? Theme.accent : Theme.text-dim; }
+                    Text { text: g.label; font-size: 14px; font-weight: 700; color: on ? Theme.text : Theme.text-dim; vertical-alignment: center; }
+                }
+                ta := TouchArea { mouse-cursor: pointer; clicked => { Ui.act("goal", g.id); } }
+            }
+        }
+        Muted { text: Ui.goal-blurb; }
+    }
+    Card {
+        title: "Best configuration";
+        icon: Icon.rocket-launch;
+        StatRow { stats: Ui.best-stats; }
+        HorizontalLayout {
+            spacing: 12px;
+            Text { text: "Generator load"; width: 120px; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+            Meter { value: Ui.gen-load; tone: Ui.gen-load > 0.9 ? 2 : 1; width: 280px; }
+            Muted { text: Ui.gen-load-text; horizontal-stretch: 1; }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Text { text: "Refresh used"; width: 120px; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+            Meter { value: Ui.refresh-used; tone: 5; width: 280px; }
+            Muted { text: Ui.refresh-text; horizontal-stretch: 1; }
+        }
+        Muted { text: Ui.display-note; }
+        for n in Ui.smart-notes: HorizontalLayout {
+            spacing: 8px;
+            IconText { text: Icon.warning; color: Theme.warn; font-size: 15px; }
+            Text { text: n; color: Theme.warn; font-size: 13px; wrap: word-wrap; horizontal-stretch: 1; }
+        }
+    }
+    Card {
+        title: "Changes";
+        icon: Icon.check-circle;
+        HorizontalLayout {
+            spacing: 12px;
+            if Ui.recs-pending == 0: Text { text: "This PC already runs the best configuration for this goal."; color: Theme.good; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+            if Ui.recs-pending > 0: Btn {
+                text: "Apply " + Ui.recs-pending + " changes";
+                kind: 1;
+                enabled: Ui.smart-can-apply;
+                clicked => { Ui.act("smart-apply", ""); }
+            }
+            if Ui.recs-pending > 0: Muted { text: "They go into the launcher profile, so linux.env and settings.ini stay as they are. You can also apply rows one by one."; horizontal-stretch: 1; }
+        }
+        for r in Ui.recs: VerticalLayout {
+            spacing: 4px;
+            if r.first: Text { text: r.group; font-size: 13px; font-weight: 600; color: Theme.text; }
+            Rectangle {
+                border-radius: 9px;
+                background: Theme.surface-2;
+                border-width: 1px;
+                border-color: Theme.line;
+                HorizontalLayout {
+                    padding: 10px;
+                    padding-left: 14px;
+                    spacing: 14px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text { text: r.label; font-size: 13px; font-weight: 700; color: r.supported ? Theme.text : Theme.muted; }
+                        Muted { text: r.reason; font-size: 12px; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        width: 210px;
+                        Mono { text: "now   " + r.now; color: Theme.muted; }
+                        Mono { text: "→     " + r.new; color: r.same ? Theme.good : Theme.accent; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        width: 92px;
+                        if r.same: IconText { text: Icon.check-circle; color: Theme.good; font-size: 20px; horizontal-alignment: right; }
+                        if !r.same && !r.supported: ChipView { text: "not in build"; tone: 0; }
+                        if !r.same && r.supported: Btn { text: "Apply"; kind: 4; small: true; clicked => { Ui.act("smart-apply-one", r.key); } }
+                    }
+                }
+            }
+        }
+    }
+}

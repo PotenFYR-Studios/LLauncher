@@ -1,0 +1,27 @@
+name: 🧩 Support a new build or project
+description: Ask LLauncher to recognise another open-source project or build layout.
+title: "[Build]: "
+labels: ["build-support"]
+body:
+  - type: input
+    id: repo
+    attributes:
+      label: Project repository
+      description: The public source repository of the project (GitHub, GitLab, ...).
+      placeholder: https://github.com/owner/project
+    validations:
+      required: true
+  - type: textarea
+    id: layout
+    attributes:
+      label: How is it started?
+      description: The executable or script, the environment variables it reads, and where it keeps its settings and saves.
+    validations:
+      required: true
+  - type: checkboxes
+    id: legal
+    attributes:
+      label: Checklist
+      options:
+        - label: The project is open source and does not ship game files.
+          required: true

@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💬 Questions and ideas
+    url: https://github.com/PotenFYR-Studios/LLauncher/discussions
+    about: Ask how something works or float an idea before opening an issue.
+  - name: 🎮 Problems with a game build itself
+    url: https://github.com/larpcity/larp/issues
+    about: Crashes or rendering bugs inside the game belong to the build's own project.
+  - name: 🔒 Security vulnerability
+    url: https://github.com/PotenFYR-Studios/LLauncher/security
+    about: Report vulnerabilities confidentially via private vulnerability reporting; do not open a public issue.
+  - name: 💜 PotenFYR Discord
+    url: https://discord.com/invite/zUaN2FPBec
+    about: Community help and chat.

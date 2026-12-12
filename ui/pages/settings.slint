@@ -1,0 +1,325 @@
+import { ComboBox, LineEdit, Slider, SpinBox } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Icon } from "../icons.slint";
+import { Card, Btn, ChipView, ChipRow, KVList, IconText, Muted, Mono, Banner, Toggle, Label, Divider } from "../widgets.slint";
+import { ActionBar, FileList } from "../parts.slint";
+import { Ui } from "../data.slint";
+
+component Launcher inherits VerticalLayout {
+    spacing: 16px;
+    Card {
+        title: "Launcher profile";
+        icon: Icon.sliders-horizontal;
+        subtitle: "Values you pick in LLauncher are kept here and passed to the game at launch, above linux.env and settings.ini. Your own files are left alone.";
+        if Ui.overrides.length == 0: Muted { text: "Nothing set yet: every option currently comes from your files or the layer's defaults."; }
+        if Ui.overrides.length > 0: Rectangle {
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.line;
+            background: Theme.surface-2.transparentize(0.4);
+            clip: true;
+            VerticalLayout {
+                for o[i] in Ui.overrides: Rectangle {
+                    background: mod(i, 2) == 1 ? Theme.surface-2.transparentize(0.55) : transparent;
+                    VerticalLayout {
+                        if i > 0: Rectangle { height: 1px; background: Theme.line.transparentize(0.35); }
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 8px;
+                            padding-top: 6px;
+                            padding-bottom: 6px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                width: 300px;
+                                alignment: center;
+                                spacing: 1px;
+                                Label { text: o.label; }
+                                Mono { text: o.var; color: Theme.faint; font-size: 11px; }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                HorizontalLayout { alignment: start; ChipView { text: o.value; tone: 4; } }
+                            }
+                            VerticalLayout { alignment: center; Btn { icon: Icon.x; small: true; kind: 2; clicked => { Ui.reset-opt("env:" + o.var); } } }
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Btn { text: "Clear profile"; icon: Icon.trash; small: true; kind: 3; enabled: Ui.overrides.length > 0; clicked => { Ui.act("profile-clear", ""); } }
+            Btn { text: "Save profile into my files…"; icon: Icon.floppy-disk; small: true; enabled: Ui.overrides.length > 0; clicked => { Ui.act("profile-export", ""); } }
+            Btn { text: "Export…"; icon: Icon.upload-simple; small: true; enabled: Ui.overrides.length > 0; clicked => { Ui.act("profile-share", ""); } }
+            Btn { text: "Import…"; icon: Icon.download-simple; small: true; clicked => { Ui.act("profile-import", ""); } }
+        }
+        Divider { }
+        Toggle {
+            text: "Also write changes into settings.ini and linux.env";
+            hint: "Off: launch values stay in LLauncher and your files are not touched. Options that cannot be passed at launch (resolution and most picture options) still write settings.ini, and their rows say so. On: every change is also copied into the files.";
+            checked: Ui.write-config;
+            toggled(v) => { Ui.act("pref", v ? "write_config=1" : "write_config=0"); }
+        }
+        Toggle {
+            text: "Remember launcher settings per build";
+            hint: "Each build keeps its own launcher profile (upscaler, frame generation, cap…). Switching the active build swaps the profile; a build without one keeps the current values.";
+            checked: Ui.per-build-profiles;
+            toggled(v) => { Ui.act("pref", v ? "per_build_profiles=1" : "per_build_profiles=0"); }
+        }
+    }
+    Card {
+        title: "Your linux.env";
+        icon: Icon.file-text;
+        subtitle: "Read-only view. Values here apply unless the launcher profile sets the same variable.";
+        HorizontalLayout {
+            spacing: 8px;
+            Mono { text: Ui.linux-env; horizontal-stretch: 1; }
+            Btn { text: "Edit"; icon: Icon.file-text; small: true; clicked => { Ui.act("edit-env", ""); } }
+        }
+        KVList { items: Ui.env-lines; key-width: 260px; }
+    }
+    Card {
+        title: "Appearance & behaviour";
+        icon: Icon.paint-brush;
+        Toggle { text: "Animations"; hint: "Transitions and moving highlights."; checked: Ui.animations; toggled(v) => { Ui.act("pref", v ? "animations=1" : "animations=0"); } }
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Label { text: "Interface scale"; }
+                Muted { text: "Applies the next time LLauncher starts."; }
+            }
+            Slider {
+                width: 200px;
+                minimum: 0.7;
+                maximum: 2.0;
+                value: Ui.ui-scale;
+                released(v) => { Ui.text-changed("ui-scale", v); }
+            }
+            Text { text: Math.round(Ui.ui-scale * 100) / 100 + "×"; width: 44px; color: Theme.text-dim; vertical-alignment: center; }
+        }
+        Toggle { text: "Check for updates at start"; checked: Ui.auto-check; toggled(v) => { Ui.act("pref", v ? "auto_check_updates=1" : "auto_check_updates=0"); } }
+        Toggle { text: "Keep downloaded packages"; checked: Ui.keep-downloads; toggled(v) => { Ui.act("pref", v ? "keep_downloads=1" : "keep_downloads=0"); } }
+        Toggle { text: "Pass the game path to build scripts"; hint: "For non-Larp builds that start from a script."; checked: Ui.pass-game-arg; toggled(v) => { Ui.act("pref", v ? "pass_game_arg=1" : "pass_game_arg=0"); } }
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Label { text: "GitHub token"; }
+                Muted { text: "Optional; raises GitHub's limit of 60 requests an hour. Press Enter to save."; }
+            }
+            LineEdit { width: 300px; input-type: password; text <=> Ui.github-token; accepted(t) => { Ui.text-changed("github-token", t); } }
+        }
+    }
+    Card {
+        title: "Tray & background";
+        icon: Icon.app-window;
+        Toggle { text: "Desktop notifications"; hint: "Build updates, finished installs, crashes and a nearly full disk, when the window is not in front (Linux: notify-send)."; checked: Ui.notifications; toggled(v) => { Ui.act("pref", v ? "notifications=1" : "notifications=0"); } }
+        Toggle { text: "Show a tray icon"; hint: "Show, hide, play, stop and quit from the tray (KDE, GNOME with AppIndicator, Windows notification area)."; checked: Ui.tray-enabled; toggled(v) => { Ui.act("pref", v ? "tray_enabled=1" : "tray_enabled=0"); } }
+        Toggle { text: "Minimize to the tray when the game starts"; hint: "The window comes back by itself when the game exits."; checked: Ui.minimize-to-tray; enabled: Ui.tray-enabled; toggled(v) => { Ui.act("pref", v ? "minimize_to_tray=1" : "minimize_to_tray=0"); } }
+        ChipRow { chips: Ui.tray-chips; }
+    }
+    Card {
+        title: "Desktop shortcut";
+        icon: Icon.desktop;
+        subtitle: "The shortcut runs this launcher with --play, so it always uses the launcher profile.";
+        HorizontalLayout {
+            spacing: 8px;
+            Label { text: "Name"; width: 70px; color: Theme.muted; font-size: 12px; }
+            LineEdit { text <=> Ui.desktop-name; horizontal-stretch: 1; }
+            Label { text: "Comment"; width: 70px; color: Theme.muted; font-size: 12px; }
+            LineEdit { text <=> Ui.desktop-comment; horizontal-stretch: 1; }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Label { text: "Icon"; width: 70px; color: Theme.muted; font-size: 12px; }
+            LineEdit { text <=> Ui.desktop-icon; horizontal-stretch: 1; }
+            Btn { text: "Browse"; icon: Icon.folder-open; clicked => { Ui.act("pick-icon", ""); } }
+            Btn { text: "Game icon"; icon: Icon.image; clicked => { Ui.act("game-icon", ""); } }
+        }
+        if !Ui.desktop-icon-ok: Text { text: "Icon file not found; the shortcut will use a generic icon."; color: Theme.warn; font-size: 12px; }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Btn { text: "Create shortcut"; icon: Icon.desktop; kind: 4; clicked => { Ui.act("shortcut-create", ""); } }
+            if Ui.has-shortcut: Btn { text: "Remove shortcut"; icon: Icon.trash; kind: 3; clicked => { Ui.act("shortcut-remove", ""); } }
+        }
+    }
+    Card {
+        title: "Portable mode";
+        icon: Icon.package;
+        Toggle {
+            text: "Keep config, data, cache and accounts in one folder";
+            hint: "The folder sits next to the Larp folder, because larp refuses to keep saves inside its own program folder.";
+            checked: Ui.portable;
+            toggled(v) => { Ui.act("portable", v ? "1" : "0"); }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Label { text: "Folder"; width: 70px; color: Theme.muted; font-size: 12px; }
+            LineEdit { text <=> Ui.portable-root; placeholder-text: Ui.portable-placeholder; horizontal-stretch: 1; accepted(t) => { Ui.text-changed("portable-root", t); } }
+        }
+    }
+}
+
+component Accounts inherits VerticalLayout {
+    spacing: 16px;
+    Card {
+        title: "Active account";
+        icon: Icon.user-circle;
+        HorizontalLayout {
+            spacing: 10px;
+            Text { text: Ui.account-name; font-size: 15px; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+            VerticalLayout { alignment: center; ChipRow { chips: Ui.account-chips; } }
+            Rectangle { horizontal-stretch: 1; }
+            Btn { text: "Use default"; small: true; clicked => { Ui.act("account-default", ""); } }
+        }
+        KVList { items: Ui.account-paths; key-width: 60px; }
+    }
+    Card {
+        title: "Your accounts";
+        subtitle: "An account is a separate data folder: its own settings.ini, Proton prefix, saves and caches. The game install is shared.";
+        icon: Icon.users;
+        if Ui.accounts.length == 0: Muted { text: "No accounts yet. The default profile uses your normal data folders."; }
+        for a in Ui.accounts: Rectangle {
+            border-radius: 10px;
+            background: Theme.surface-2;
+            border-width: 1px;
+            border-color: a.active ? Theme.accent : Theme.line;
+            HorizontalLayout {
+                padding: 12px;
+                spacing: 12px;
+                IconText { text: Icon.user-circle; font-size: 24px; color: a.active ? Theme.good : Theme.muted; }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: a.name; font-size: 14px; font-weight: 700; color: Theme.text; }
+                        if a.active: ChipView { text: "active"; tone: 1; }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    if a.note != "": Muted { text: a.note; }
+                    Muted { text: a.info; font-size: 12px; }
+                }
+                VerticalLayout { alignment: center; ActionBar { actions: a.actions; } }
+            }
+        }
+    }
+    Card {
+        title: "New account";
+        icon: Icon.user-plus;
+        HorizontalLayout {
+            spacing: 8px;
+            LineEdit { text <=> Ui.new-account; placeholder-text: "Name, e.g. Player two"; horizontal-stretch: 1; }
+            LineEdit { text <=> Ui.new-account-note; placeholder-text: "What this profile is for"; horizontal-stretch: 2; }
+            Btn { text: "Create"; icon: Icon.user-plus; kind: 4; enabled: Ui.new-account != ""; clicked => { Ui.act("account-create", ""); } }
+        }
+        Muted { text: "A new account starts empty on purpose: the game creates default settings on its first start."; }
+    }
+}
+
+component Storage inherits VerticalLayout {
+    spacing: 16px;
+    Card {
+        title: "Storage";
+        icon: Icon.hard-drives;
+        HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout { alignment: center; ChipView { text: Ui.storage-total; tone: 4; } }
+            if Ui.disk-free != "": VerticalLayout { alignment: center; ChipView { text: Ui.disk-free; tone: 0; } }
+            Rectangle { horizontal-stretch: 1; }
+            Btn { text: "Open cache folder"; icon: Icon.folder-open; small: true; clicked => { Ui.act("open-cache", ""); } }
+            Btn { text: "Open data folder"; icon: Icon.folder-open; small: true; clicked => { Ui.act("open-data", ""); } }
+        }
+        FileList { rows: Ui.storage; icon: Icon.hard-drives; }
+    }
+    Card {
+        title: "Automatic cleanup";
+        icon: Icon.broom;
+        subtitle: "Clears translated shaders and warmed pipelines of builds you have not played for a while (they rebuild on the next start), and keeps only the newest 3 library downloads. Saves and settings are never touched.";
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Label { text: "Clear unused shader caches"; }
+            ComboBox {
+                width: 190px;
+                model: Ui.clean-choices;
+                current-index: Ui.clean-index;
+                selected(v) => { Ui.act("auto-clean", v); }
+            }
+            Btn { text: "Clean up now"; icon: Icon.broom; small: true; enabled: Ui.clean-index > 0; clicked => { Ui.act("auto-clean-now", ""); } }
+        }
+    }
+    Card {
+        title: "Per-build storage";
+        icon: Icon.package;
+        subtitle: "Each build uses shared storage, its own caches, or fully separate storage (Library → Builds → Launch settings). Clearing a build's shaders only affects builds that share its cache.";
+        FileList { rows: Ui.build-storage; icon: Icon.package; }
+    }
+    Card {
+        title: "Shader caches";
+        icon: Icon.cube;
+        subtitle: "The first start after a new larp.exe rebuilds the shader cache, so that long wait is not a hang.";
+        FileList { rows: Ui.shader-caches; icon: Icon.cube; }
+    }
+}
+
+component Tools inherits VerticalLayout {
+    spacing: 16px;
+    Card {
+        title: "Shaders";
+        icon: Icon.cube;
+        subtitle: "Runs larp.exe itself (inside the same Proton prefix on Linux), so it sees the same DLLs the game will.";
+        HorizontalLayout {
+            spacing: 10px;
+            Muted { text: "Game folder"; }
+            Mono { text: Ui.shader-game-dir; horizontal-stretch: 1; }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            Label { text: "Worker threads"; color: Theme.muted; font-size: 12px; }
+            SpinBox { width: 120px; minimum: 1; maximum: 64; value: Ui.shader-jobs; edited(v) => { Ui.text-changed("shader-jobs", v); } }
+            Muted { text: "of " + Ui.threads + " logical cores"; horizontal-stretch: 1; }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Btn { text: "Verify translation"; icon: Icon.translate; small: true; enabled: !Ui.busy; clicked => { Ui.act("shaders", "translate"); } }
+            Btn { text: "Verify + DXIL validation"; icon: Icon.shield-check; small: true; enabled: !Ui.busy; clicked => { Ui.act("shaders", "validate"); } }
+            Btn { text: "Build host pipelines"; icon: Icon.hammer; small: true; enabled: !Ui.busy; clicked => { Ui.act("shaders", "pipelines"); } }
+            Btn { text: "Config / paths check"; icon: Icon.gear; small: true; enabled: !Ui.busy; clicked => { Ui.act("shaders", "config"); } }
+        }
+    }
+    Card {
+        title: "Maintenance";
+        icon: Icon.wrench;
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            if Ui.is-linux: Btn { text: "Run setup.sh"; icon: Icon.terminal; small: true; enabled: !Ui.busy; clicked => { Ui.act("run-setup", ""); } }
+            Btn { text: "larp recommend"; icon: Icon.sparkle; small: true; enabled: !Ui.busy; clicked => { Ui.act("larp", "recommend"); } }
+            Btn { text: "Bundle logs"; icon: Icon.file-archive; small: true; enabled: !Ui.busy; clicked => { Ui.act("larp", "zip-logs"); } }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Btn { text: "Config folder"; icon: Icon.folder-open; small: true; clicked => { Ui.act("open-config", ""); } }
+            Btn { text: "Program folder"; icon: Icon.folder-open; small: true; clicked => { Ui.act("open-root", ""); } }
+            Btn { text: "Reload everything"; icon: Icon.arrow-clockwise; small: true; clicked => { Ui.act("reload-all", ""); } }
+        }
+        Muted { text: "larp's own “recommend” knows this card's memory, the CPU and the display, and explains every suggestion. Bundled logs may contain your user name; review them before sharing."; }
+    }
+}
+
+export component SettingsPage inherits VerticalLayout {
+    spacing: 16px;
+    if Ui.sub == "launcher": Launcher { }
+    if Ui.sub == "accounts": Accounts { }
+    if Ui.sub == "storage": Storage { }
+    if Ui.sub == "tools": Tools { }
+}

@@ -1,0 +1,132 @@
+import { ComboBox, LineEdit } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Icon } from "../icons.slint";
+import { Card, Btn, ChipView, ChipRow, StatRow, IconText, Muted, Mono, Banner, Toggle, Label } from "../widgets.slint";
+import { ActionBar, FileList } from "../parts.slint";
+import { Ui } from "../data.slint";
+
+export component SavesPage inherits VerticalLayout {
+    spacing: 16px;
+    if Ui.game-running: Banner { icon: Icon.warning; tone: 2; text: "The game is running. Close it before switching folders or restoring."; }
+    Rectangle {
+        border-radius: 14px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.line;
+        VerticalLayout {
+            padding: 22px;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 14px;
+                IconText { text: Icon.database; font-size: 30px; color: Ui.saves-shared ? Theme.good : Theme.text-dim; }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Text { text: "Shared save vault"; font-size: 20px; font-weight: 800; color: Theme.text; vertical-alignment: center; }
+                        VerticalLayout { alignment: center; ChipRow { chips: Ui.saves-chips; } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    Muted { text: Ui.saves-title-note; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    if Ui.saves-shared: Btn { text: "Back up now"; icon: Icon.archive-box; kind: 4; clicked => { Ui.act("saves-backup", ""); } }
+                    if !Ui.saves-shared: Btn { text: "Share my saves"; kind: 1; enabled: Ui.saves-can-share && !Ui.game-running; clicked => { Ui.act("saves-share", ""); } }
+                }
+            }
+            StatRow { stats: Ui.saves-stats; }
+            HorizontalLayout {
+                spacing: 10px;
+                Muted { text: "Vault"; }
+                Mono { text: Ui.vault-path; horizontal-stretch: 1; }
+                Btn { text: "Open"; icon: Icon.folder-open; small: true; clicked => { Ui.act("open-vault", ""); } }
+                if Ui.saves-shared: Btn { text: "Stop sharing"; small: true; kind: 3; clicked => { Ui.act("saves-unshare", ""); } }
+            }
+            Toggle {
+                text: "Back up saves before every launch";
+                hint: "A small zip in the cache folder; the newest 30 are kept.";
+                checked: Ui.saves-auto-backup;
+                toggled(v) => { Ui.act("pref", v ? "save_auto_backup=1" : "save_auto_backup=0"); }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout { alignment: center; Label { text: "Also back up"; } }
+                ComboBox { width: 220px; model: Ui.backup-choices; current-index: Ui.backup-index; selected(v) => { Ui.act("backup-every", v); } }
+                VerticalLayout { alignment: center; Muted { text: "never while a game runs"; } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout { alignment: center; Label { text: "Copy backups to"; } }
+                VerticalLayout { alignment: center; horizontal-stretch: 1; Mono { text: Ui.backup-copy-dir == "" ? "only the cache folder" : Ui.backup-copy-dir; } }
+                Btn { text: "Choose…"; icon: Icon.folder-open; small: true; clicked => { Ui.act("backup-copy-pick", ""); } }
+                if Ui.backup-copy-dir != "": Btn { text: "Stop copying"; icon: Icon.x; small: true; kind: 2; clicked => { Ui.act("backup-copy-clear", ""); } }
+            }
+        }
+    }
+    Card {
+        title: "Save folders";
+        icon: Icon.folder-simple;
+        subtitle: "“Shared” means the folder links to the vault. “Separate” keeps the build's own copy. A folder linked elsewhere is left alone.";
+        if Ui.save-locations.length == 0: Muted { text: "No save folders found yet. Start the game once, then come back: the launcher looks in each build's data folder for <title-id>/saves."; }
+        for l in Ui.save-locations: Rectangle {
+            border-radius: 10px;
+            background: Theme.surface-2;
+            border-width: 1px;
+            border-color: Theme.tone(l.tone).with-alpha(0.35);
+            HorizontalLayout {
+                padding: 12px;
+                spacing: 12px;
+                IconText { text: Icon.folder-simple; font-size: 22px; color: Theme.tone(l.tone); }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: l.label; font-size: 13px; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+                        ChipRow { chips: l.chips; }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    Mono { text: l.path; }
+                    if l.note != "": Muted { text: l.note; }
+                }
+                VerticalLayout { alignment: center; ActionBar { actions: l.actions; } }
+            }
+        }
+    }
+    Card {
+        title: "Backups";
+        icon: Icon.archive-box;
+        subtitle: Ui.save-backups-note;
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Btn { text: "Back up now"; icon: Icon.archive-box; kind: 4; small: true; clicked => { Ui.act("saves-backup", ""); } }
+            Btn { text: "Open backup folder"; icon: Icon.folder-open; small: true; clicked => { Ui.act("open-save-backups", ""); } }
+            Btn { text: "Delete old backups"; icon: Icon.trash; small: true; kind: 3; clicked => { Ui.act("save-prune", ""); } }
+        }
+        FileList { rows: Ui.save-backups; icon: Icon.archive-box; icon-color: Theme.text-dim; }
+    }
+    Card {
+        title: "Export & import";
+        icon: Icon.export;
+        subtitle: "Move saves to another PC or keep a copy off disk. An export is a plain zip with saves/ and storage/ at its root.";
+        HorizontalLayout {
+            spacing: 8px;
+            Label { text: "Export to"; width: 80px; color: Theme.muted; font-size: 12px; }
+            LineEdit { text <=> Ui.export-path; placeholder-text: "path/to/saves.zip"; horizontal-stretch: 1; }
+            Btn { text: "Browse"; icon: Icon.folder-open; clicked => { Ui.act("pick-export", ""); } }
+            Btn { text: "Export"; icon: Icon.export; kind: 4; clicked => { Ui.act("saves-export", ""); } }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Label { text: "Import from"; width: 80px; color: Theme.muted; font-size: 12px; }
+            LineEdit { text <=> Ui.import-path; placeholder-text: "path/to/llauncher-saves.zip"; horizontal-stretch: 1; }
+            Btn { text: "Browse"; icon: Icon.folder-open; clicked => { Ui.act("pick-import", ""); } }
+            Btn { text: "Import"; icon: Icon.arrow-down; enabled: Ui.import-path != ""; clicked => { Ui.act("saves-import", ""); } }
+        }
+        Muted { text: "When saves are not shared, a restore or import goes straight into the active save folder; when they are, into the vault."; }
+    }
+}

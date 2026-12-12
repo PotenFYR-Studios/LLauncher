@@ -1,0 +1,285 @@
+// Everything the pages show, filled in by Rust (src/ui/view.rs), and every
+// action they can take. Pages only read from here and call back into it.
+
+import { Chip, Stat, KV, ProfileRow, Opt, OptGroup, NavEntry, SubTab, LogLine } from "theme.slint";
+
+export struct Action { label: string, icon: string, action: string, arg: string, kind: int, enabled: bool }
+export struct Link { label: string, url: string }
+export struct Check { label: string, ok: bool, detail: string, hint: string }
+export struct Preset { id: string, name: string, tagline: string, summary: string, active: bool }
+export struct Insight { text: string, icon: string, tone: int, page: string, sub: string }
+export struct GpuRow { name: string, short: string, chips: [Chip], score: float, score-text: string, features: string, render: bool, pinned: bool }
+export struct Goal { id: string, label: string, icon: string, blurb: string }
+export struct Rec { key: string, label: string, reason: string, group: string, first: bool, now: string, new: string, same: bool, supported: bool }
+export struct AssetRow { name: string, chips: [Chip], size: string, best: bool, action: string, arg: string, label: string }
+export struct Release { title: string, subtitle: string, chips: [Chip], open: bool, key: string, rows: [AssetRow], note: string }
+export struct InstallRow { id: string, name: string, path: string, chips: [Chip], git: string, active: bool, actions: [Action], expanded: bool, command: string, env: string, storage: string, storage-info: string, running: bool }
+export struct SourceRow { id: string, name: string, repo: string, chips: [Chip], open: bool, note: string, loading: bool, error: string, releases: [Release], builtin: bool }
+export struct FileRow { name: string, size: string, info: string, path: string, actions: [Action] }
+export struct Project { id: string, rank: int, name: string, dim: bool, tone: int, chips: [Chip], sub: string, progress: float, progress-text: string, stats: [Chip], stats-text: string, expanded: bool, details: string, milestones: [Stat], links: [Link], actions: [Action] }
+export struct LabRow { rank: int, name: string, chips: [Chip], score: float, score-text: string, info: string, actions: [Action] }
+export struct InfoItem { title: string, chips: [Chip], text: string, actions: [Action], url: string }
+export struct CompRow { id: string, name: string, icon: string, blurb: string, chips: [Chip], location: string, files: string, present: bool, applicable: bool, found: [FileRow], actions: [Action] }
+export struct LocRow { label: string, chips: [Chip], path: string, note: string, tone: int, actions: [Action] }
+export struct AccountRow { slug: string, name: string, note: string, info: string, active: bool, actions: [Action] }
+export struct HelpSection { title: string, body: string }
+
+export global Ui {
+    // ---- chrome
+    in property <[NavEntry]> nav;
+    in property <string> page: "play";
+    in property <string> sub;
+    in property <[SubTab]> subtabs;
+    in property <string> page-title;
+    in property <string> page-subtitle;
+    in property <string> build-line;
+    in property <[Chip]> top-chips;
+    in property <bool> game-running;
+    in property <string> game-time;
+    in property <bool> can-play;
+    in property <string> play-hint;
+    in property <string> status-text: "Ready";
+    in property <int> status-tone: 1;
+    in property <bool> task-active;
+    in property <bool> task-done;
+    in property <float> task-progress;
+    in property <string> task-stage;
+    in property <string> task-summary;
+    in property <int> task-summary-tone;
+    in property <bool> busy;
+    in property <bool> show-log;
+    in property <string> log-title;
+    in property <[LogLine]> log;
+    in property <string> toast-text;
+    in property <int> toast-tone;
+    in property <bool> toast-visible;
+    in property <bool> confirm-visible;
+    in property <string> confirm-title;
+    in property <string> confirm-message;
+    in property <string> confirm-yes;
+    in property <bool> confirm-danger;
+    in property <bool> error-visible;
+    in property <string> error-title;
+    in property <string> error-message;
+    in property <string> version;
+    in property <string> build-tag;
+    in property <string> verified-text;
+    in property <int> verified-tone;
+    in property <bool> unavailable;
+    in property <string> unavailable-text;
+    in property <bool> unavailable-has-schema;
+    in property <string> profile-text;
+    in property <bool> write-config;
+
+    // ---- play
+    in property <string> hero-line;
+    in property <[Stat]> hero-stats;
+    in property <[Insight]> insights;
+    in property <string> ini-shadow-text;
+    in property <[Preset]> presets;
+    in property <[Opt]> quick-opts;
+    in property <string> game-exe;
+    in property <[KV]> game-info;
+    in property <[Check]> checks;
+    in property <int> checks-failing;
+    in property <bool> is-linux;
+    in property <[string]> consoles;
+    in property <int> console-index;
+    in property <string> stream-budget;
+    in property <string> card-budget;
+    in property <string> last-command;
+    in property <string> resolved-env;
+
+    // ---- smart
+    in property <[Stat]> pc-stats;
+    in property <[GpuRow]> gpus;
+    in property <bool> multi-gpu;
+    in property <[Goal]> goals;
+    in property <string> goal;
+    in property <string> goal-blurb;
+    in property <[Stat]> best-stats;
+    in property <float> gen-load;
+    in property <string> gen-load-text;
+    in property <float> refresh-used;
+    in property <string> refresh-text;
+    in property <string> display-note;
+    in property <[string]> smart-notes;
+    in property <[Rec]> recs;
+    in property <int> recs-pending;
+    in property <bool> smart-can-apply;
+
+    // ---- video
+    in property <string> budget-verdict;
+    in property <int> budget-tone;
+    in property <string> budget-text;
+    in property <float> budget-fraction;
+    in property <string> budget-bar;
+    in property <[KV]> budget-kv;
+    in property <string> budget-advice;
+    in property <[OptGroup]> opt-groups;
+    in property <[Chip]> scalers;
+    in property <[KV]> displays;
+    in property <string> display-warning;
+    in property <[SubTab]> sections;
+    in property <string> section;
+    in-out property <string> options-query;
+    in property <[Opt]> all-options;
+    in property <string> options-count;
+    in property <string> settings-path;
+    in property <bool> has-settings;
+    in property <bool> has-schema;
+    in property <string> schema-files;
+    in-out property <string> build-query;
+    in property <[Opt]> build-options;
+    in property <bool> is-larp;
+
+    // ---- library
+    in property <[InstallRow]> installs;
+    in property <[SourceRow]> sources;
+    in-out property <string> new-source;
+    in-out property <string> new-source-name;
+    in property <bool> new-source-valid;
+    in property <string> library-dir;
+    in property <string> library-size;
+    in property <[Action]> library-actions;
+    in property <bool> shallow-clones;
+
+    // ---- updates
+    in property <bool> upd-has-build;
+    in property <string> upd-tag;
+    in property <[Chip]> upd-chips;
+    in property <[KV]> upd-info;
+    in property <string> upd-offer;
+    in property <bool> upd-current;
+    in property <bool> upd-can-repair;
+    in property <[string]> channels;
+    in property <int> channel-index;
+    in property <bool> upd-checking;
+    in property <bool> upd-all-flavors;
+    in property <bool> upd-auto-check;
+    in property <bool> keep-downloads;
+    in property <string> upd-error;
+    in property <string> upd-empty;
+    in property <[Release]> releases;
+    in property <[FileRow]> rollbacks;
+    in property <string> rollback-dir;
+    in property <[FileRow]> downloads;
+    in property <string> downloads-total;
+    in property <[FileRow]> history;
+
+    // ---- portwatch
+    in property <[Chip]> pw-chips;
+    in property <bool> pw-loading;
+    in property <bool> pw-auto;
+    in property <[string]> pw-intervals;
+    in property <int> pw-interval-index;
+    in property <string> pw-next;
+    in property <string> pw-fetched;
+    in property <string> pw-error;
+    in property <string> pw-view: "projects";
+    in-out property <string> pw-query;
+    in property <[string]> pw-gpus;
+    in property <int> pw-gpu-index;
+    in property <[string]> pw-tiers;
+    in property <int> pw-tier-index;
+    in property <[string]> pw-sorts;
+    in property <int> pw-sort-index;
+    in property <bool> pw-show-unavailable;
+    in property <[Project]> projects;
+    in property <string> projects-title;
+    in property <string> pw-projects-count;
+    in property <string> pw-lab-count;
+    in property <string> lab-head;
+    in property <[LabRow]> lab;
+    in property <[InfoItem]> pw-candidates;
+    in property <[InfoItem]> pw-tools;
+    in property <[InfoItem]> pw-safety;
+    in property <[InfoItem]> pw-news;
+
+    // ---- components
+    in property <[Stat]> comp-stats;
+    in property <bool> comp-can-auto;
+    in property <bool> auto-components;
+    in property <[FileRow]> build-storage;
+    in property <[FileRow]> perf-builds;
+    in property <[FileRow]> perf-sessions;
+    in property <bool> per-build-profiles;
+    in property <[string]> clean-choices;
+    in property <int> clean-index;
+    in property <string> disk-free;
+    in property <bool> notifications;
+    in property <[string]> backup-choices;
+    in property <int> backup-index;
+    in property <string> backup-copy-dir;
+    in property <string> bench-label;
+    in property <string> external-text;
+    in property <string> comp-auto-label;
+    in property <bool> comp-scanning;
+    in property <string> comp-scan-text;
+    in property <[CompRow]> comps;
+    in property <[Chip]> comp-cleanup;
+    in property <[Action]> comp-cleanup-actions;
+
+    // ---- saves
+    in property <bool> saves-shared;
+    in property <string> saves-title-note;
+    in property <[Chip]> saves-chips;
+    in property <string> vault-path;
+    in property <[Stat]> saves-stats;
+    in property <bool> saves-auto-backup;
+    in property <bool> saves-can-share;
+    in property <[LocRow]> save-locations;
+    in property <[FileRow]> save-backups;
+    in property <string> save-backups-note;
+    in-out property <string> export-path;
+    in-out property <string> import-path;
+
+    // ---- settings
+    in property <bool> animations;
+    in property <float> ui-scale;
+    in property <bool> auto-check;
+    in property <bool> pass-game-arg;
+    in-out property <string> github-token;
+    in property <[ProfileRow]> overrides;
+    in property <[KV]> env-lines;
+    in property <string> linux-env;
+    in property <bool> tray-enabled;
+    in property <bool> minimize-to-tray;
+    in property <[Chip]> tray-chips;
+    in-out property <string> desktop-name;
+    in-out property <string> desktop-comment;
+    in-out property <string> desktop-icon;
+    in property <bool> desktop-icon-ok;
+    in property <bool> has-shortcut;
+    in property <bool> portable;
+    in-out property <string> portable-root;
+    in property <string> portable-placeholder;
+    in property <string> account-name;
+    in property <[Chip]> account-chips;
+    in property <[KV]> account-paths;
+    in property <[AccountRow]> accounts;
+    in-out property <string> new-account;
+    in-out property <string> new-account-note;
+    in property <string> storage-total;
+    in property <[FileRow]> storage;
+    in property <[FileRow]> shader-caches;
+    in property <string> shader-game-dir;
+    in property <int> shader-jobs;
+    in property <int> threads;
+
+    // ---- help
+    in-out property <string> help-query;
+    in property <[Link]> help-links;
+    in property <[HelpSection]> help-sections;
+    in property <[HelpSection]> option-reference;
+
+    // ---- actions
+    callback act(string, string);
+    callback act2(string, string, string);
+    callback navigate(string, string);
+    callback set-opt(string, string);
+    callback reset-opt(string);
+    callback text-changed(string, string);
+    callback copy(string);
+    callback open-url(string);
+}
