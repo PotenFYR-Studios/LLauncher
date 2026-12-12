@@ -1,7 +1,7 @@
 <!-- markdownlint-disable -->
 <div align="center">
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:ff4f8b,50:9b5cf6,100:5b8def&height=220&section=header&text=LLauncher&fontSize=52&fontColor=ffffff&fontAlignY=34&desc=Profiles%20%C2%B7%20Graphics%20%C2%B7%20Components%20%C2%B7%20Builds%20%C2%B7%20Saves%20%E2%80%94%20one%20native%20launcher&descSize=18&descAlignY=55&animation=twinkling" width="100%" alt="LLauncher banner"/>
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:ff4f8b,50:9b5cf6,100:5b8def&height=220&section=header&text=LLauncher&fontSize=52&fontColor=ffffff&fontAlignY=34&desc=Profiles%20%C2%B7%20Graphics%20%C2%B7%20Components%20%C2%B7%20Builds%20%C2%B7%20Saves%2C%20in%20one%20native%20launcher&descSize=18&descAlignY=55&animation=twinkling" width="100%" alt="LLauncher banner"/>
 
 <img src="assets/logo-256.png" width="96" alt="LLauncher logo">
 
@@ -14,10 +14,10 @@
 [![Rust + Slint](https://img.shields.io/badge/Rust%20%2B%20Slint-2024%20edition%20%C2%B7%20Slint%201.19-dea584?style=flat-square&logo=rust&logoColor=white&labelColor=1c1e26)](https://www.rust-lang.org)
 [![license](https://img.shields.io/badge/License-Apache--2.0%20%2B%20Commons%20Clause-ff4f8b.svg?style=flat-square&labelColor=1c1e26)](LICENSE)
 
-[![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=20&pause=1200&color=FF4F8B&center=true&vCenter=true&width=800&lines=Profiles%2C+graphics%2C+components+and+builds+in+one+place;Smart+Tune+plans+settings+for+your+GPU+and+display;Several+builds+side+by+side%2C+one+shared+save+vault;Native+Rust+%2B+Slint+for+Linux+and+Windows;Unofficial+and+fan-made+%E2%80%94+no+game+files%2C+ever)](https://github.com/PotenFYR-Studios/LLauncher)
+[![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=20&pause=1200&color=FF4F8B&center=true&vCenter=true&width=800&lines=Profiles%2C+graphics%2C+components+and+builds+in+one+place;Smart+Tune+plans+settings+for+your+GPU+and+display;Several+builds+side+by+side%2C+one+shared+save+vault;Native+Rust+%2B+Slint+for+Linux+and+Windows;Unofficial%2C+fan-made%2C+and+never+ships+game+files)](https://github.com/PotenFYR-Studios/LLauncher)
 
-**LLauncher**: a fast, native helper launcher for open-source GTA VI PC projects.
-Profiles, graphics, components, builds, saves and updates in one place.
+**LLauncher** is a fast, native launcher for open-source GTA VI PC projects.
+Manage profiles, graphics, components, builds, saves and updates from one window.
 
 [Install](#-install) · [Features](#-features) · [Tour](#-a-tour-of-the-launcher) · [Architecture](#%EF%B8%8F-architecture) · [Build](#-build-from-source) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
@@ -26,7 +26,7 @@ Profiles, graphics, components, builds, saves and updates in one place.
 </div>
 
 > [!IMPORTANT]
-> **LLauncher is an unofficial, fan-made helper tool.** It is not made, endorsed, sponsored or approved by Rockstar Games or Take-Two Interactive. It contains **no game code, game data, assets or keys**, and it does not download, unlock or distribute any game. It only starts and configures open-source projects that are published on GitHub, for a game you already own. **We do not support or condone piracy.** See the [legal notice](#%EF%B8%8F-legal-notice).
+> **LLauncher is an unofficial, fan-made helper tool.** It is not made, endorsed, sponsored or approved by Rockstar Games or Take-Two Interactive. It contains **no game code, game data, assets or keys**, and it does not download, unlock or distribute any game. It only starts and configures open-source projects published on GitHub, for a copy of the game you already own. **We do not support or condone piracy.** See the [legal notice](#%EF%B8%8F-legal-notice).
 
 ## 📚 Contents
 
@@ -50,34 +50,34 @@ Profiles, graphics, components, builds, saves and updates in one place.
    | 🪟 Windows ARM64 | `llauncher-<version>-windows-aarch64.zip` |
 
 2. Unpack it and start `llauncher` (`llauncher.exe` on Windows). On Linux, `llauncher --install-shortcut` adds it to the application menu.
-3. On **Play**, choose the game executable (`game_scarlett_master.exe`) if it is not found automatically.
+3. On the **Play** page, choose the game executable (`game_scarlett_master.exe`) if it isn't detected automatically.
 4. Pick a **Profile** preset, or let **Smart Tune** plan one for your GPU and display.
-5. When the pre-flight list is green, press **Play**.
+5. When every pre-flight check is green, press **Play**.
 
-On Linux the game runs through Proton with `umu-run`, with the same scripts and environment as the build's `linux/run.sh`. On Windows `larp.exe` runs natively.
+On Linux, the game runs through Proton via `umu-run`, using the same scripts and environment as the build's `linux/run.sh`. On Windows, `larp.exe` runs natively.
 
 ## ✨ Features
 
 | | Feature | What it does |
 | --- | --- | --- |
-| 🎮 | **Launcher profile** | Your choices are passed at launch, above `linux.env` and `settings.ini`. Your files stay untouched. |
-| 🧠 | **Smart Tune** | Detects GPUs and displays, scores GPUs by model and plans resolution, render scale, frame cap and frame generation for a goal. |
-| 🎛️ | **Every option** | The full option set, read from the build's own `settings.ini` comments, searchable, each with its source. |
-| 📚 | **Library** | Any number of builds from any GitHub source, PortWatch or local folders. Install, update, roll back, clone and build. |
-| 🔀 | **Side by side** | Per-build storage (shared, own caches, separate), so several builds can be installed and run at the same time. |
-| 🧩 | **Components** | FSR, DLSS, Streamline, SDL3, OptiScaler, DittoSR and more, found on the PC or fetched from official sources in one click. |
-| 💾 | **Saves** | A shared save vault, automatic and scheduled backups, a second backup folder, restore, export and import. |
-| 📈 | **Performance** | Average and 5% low fps for every session and build, plus a timed **benchmark** run for fair comparisons. |
-| 🩺 | **Crash reports** | Detects crashes from the exit code and from the log (Proton often exits with 0), with a ready-to-copy report. |
+| 🎮 | **Launcher profile** | Your choices are applied at launch and take priority over `linux.env` and `settings.ini`, without editing those files. |
+| 🧠 | **Smart Tune** | Detects your GPUs and displays, rates each GPU by model, and plans resolution, render scale, frame cap and frame generation for the goal you pick. |
+| 🎛️ | **Every option** | Every option the build supports, read from its own `settings.ini` comments. Searchable, and each value shows where it comes from. |
+| 📚 | **Library** | Add as many builds as you like from any GitHub repository, PortWatch or a local folder. Install, update, roll back, clone and build them. |
+| 🔀 | **Side by side** | Each build can share storage, keep its own caches, or be fully separate, so several builds can be installed and run at once. |
+| 🧩 | **Components** | FSR, DLSS, Streamline, SDL3, OptiScaler, DittoSR and more: found on your PC or fetched from official sources in one click. |
+| 💾 | **Saves** | One shared save vault with automatic and scheduled backups, an optional second backup folder, plus restore, export and import. |
+| 📈 | **Performance** | Average and 5%-low fps for every session and build, plus a timed **benchmark** for fair comparisons. |
+| 🩺 | **Crash reports** | Detects crashes from the exit code and the log (Proton often exits with code 0) and prepares a report ready to copy. |
 | 🔔 | **Notifications** | Desktop notifications for build updates, finished installs, crashes and a nearly full disk. |
-| 🔁 | **Resilient downloads** | Interrupted downloads resume where they stopped and retry by themselves. |
-| 🛡️ | **Safety checks** | Will not delete the game, saves or running builds; detects games running outside the launcher; stops hung games. |
-| 🧹 | **Cleanup** | Per-build shader caches, leftover data, broken installs and old downloads, with optional automatic cleanup. |
+| 🔁 | **Resilient downloads** | Interrupted downloads resume where they stopped and retry automatically. |
+| 🛡️ | **Safety checks** | Never deletes the game, your saves or a running build. Detects games started outside the launcher and stops hung ones. |
+| 🧹 | **Cleanup** | Removes per-build shader caches, leftover data, broken installs and old downloads, manually or automatically. |
 | 📤 | **Shareable profiles** | Export your launcher profile to a small JSON file and import someone else's. |
 
 ## ⚙️ How settings are applied
 
-Every option shows where its value comes from. From highest to lowest:
+Every option shows where its value comes from. Sources, from highest to lowest priority:
 
 | Priority | Source | What it is | Shown as |
 | :---: | --- | --- | --- |
@@ -96,18 +96,18 @@ flowchart LR
     M -->|"Windows: environment"| G
 ```
 
-- **Your files are not edited.** On Linux the values go through an overlay (`~/.cache/llauncher/launch.env`, which is your `linux.env` plus the profile); on Windows they are passed as environment variables. Clear a value with the `×` next to it, or the whole profile on Settings > Launcher.
-- **Options that cannot be passed at launch** (for example the output resolution) are written to `settings.ini`. Those rows say *writes settings.ini*, and a backup (`settings.ini.launcher-backup`) is kept.
+- **Your files are never edited.** On Linux, values go through an overlay file (`~/.cache/llauncher/launch.env`: your `linux.env` plus the profile). On Windows, they are passed as environment variables. Clear one value with the `×` next to it, or reset the whole profile under Settings > Launcher.
+- **Options that can't be passed at launch**, such as the output resolution, are written to `settings.ini`. Those rows are labelled *writes settings.ini*, and a backup (`settings.ini.launcher-backup`) is kept.
 - **Conflicts are shown.** When `linux.env` overrides a value from `settings.ini`, Play shows a warning with **Use my settings.ini values**.
-- **Opt-in file writing** and **per-build profiles** are switches on Settings > Launcher.
-- **Share a profile** with **Export...** and **Import...** on Settings > Launcher. Imports accept only `LARP_*` values and ask before replacing anything.
+- **Opt-in file writing** and **per-build profiles** are toggles under Settings > Launcher.
+- **Share a profile** with **Export...** and **Import...** under Settings > Launcher. Imports accept only `LARP_*` values and ask before replacing anything.
 
 ## 🧭 A tour of the launcher
 
 <details open>
 <summary><b>▶️ Play</b>: the active build, resolved settings, presets and pre-flight</summary>
 
-The active build with its upscaler, frame generation, frame cap and output (each with its source), and the **Play** button. Below it are hints (updates, conflicts, missing components, games running outside the launcher), **Profile** presets, **Quick settings** and the pre-flight checklist. When a game crashes, a report opens with the build, settings, launch command and the last lines of output.
+Shows the active build with its upscaler, frame generation, frame cap and output (each labelled with its source), plus the **Play** button. Below are hints (updates, conflicts, missing components, games running outside the launcher), **Profile** presets, **Quick settings** and the pre-flight checklist. If a game crashes, a report opens with the build, settings, launch command and the last lines of output.
 
 <img src="docs/screenshots/play.png" width="820" alt="Play">
 </details>
@@ -115,7 +115,7 @@ The active build with its upscaler, frame generation, frame cap and output (each
 <details>
 <summary><b>🧠 Smart Tune</b>: a plan for your GPU and display</summary>
 
-Detects every GPU and display, scores GPUs by model (not by memory size) and plans output size, render scale, frame cap and frame generation for a goal: *Fidelity*, *Balanced*, *Smoothness* or *Low latency*. Apply everything or row by row. On multi-GPU Linux systems, **Render on this** routes Proton to the chosen card.
+Detects every GPU and display, rates GPUs by model rather than memory size, and plans output size, render scale, frame cap and frame generation for a goal: *Fidelity*, *Balanced*, *Smoothness* or *Low latency*. Apply everything or row by row. On multi-GPU Linux systems, **Render on this** routes Proton to the chosen card.
 
 <img src="docs/screenshots/smart.png" width="820" alt="Smart Tune">
 </details>
@@ -152,7 +152,7 @@ Detects every GPU and display, scores GPUs by model (not by memory size) and pla
 | **Stop it** | stops a game of this build that runs outside the launcher |
 | **Benchmark** | runs the active build for a fixed time and records its frame rate |
 
-**Performance by build** keeps the time-weighted average fps, the slowest 5% of play time, the 99th percentile (so menus and loading screens do not count as the maximum) and the settings of each session. Shader warm-up at the start is left out. Installs and clones are refused when the drive does not have room.
+**Performance by build** records the time-weighted average fps, the slowest 5% of play time, the 99th percentile (so menus and loading screens don't count as the peak) and the settings of each session. Shader warm-up at the start is excluded. Installs and clones are refused when the drive lacks space.
 
 <img src="docs/screenshots/library-builds.png" width="820" alt="Library">
 </details>
@@ -160,7 +160,7 @@ Detects every GPU and display, scores GPUs by model (not by memory size) and pla
 <details>
 <summary><b>🛰️ PortWatch</b>: the project tracker, with one-click install</summary>
 
-The tracker with the site's own score: the ladder to Playable, then story, rendering, frame rate and stability. Every project keeps its score, stars, commits, fps, proof and blockers. **Install** adds the project as a source, downloads its newest release for this PC and makes it active; a project without packages is cloned instead. The list refreshes every 15 to 720 minutes and works offline from the last good copy.
+Shows the tracker with the site's own score: progress toward Playable, then story, rendering, frame rate and stability. Each project lists its score, stars, commits, fps, proof and blockers. **Install** adds the project as a source, downloads its newest release for this PC and makes it active; projects without packages are cloned instead. The list refreshes every 15 to 720 minutes and works offline from the last good copy.
 
 <img src="docs/screenshots/library-portwatch.png" width="820" alt="PortWatch">
 </details>
@@ -168,7 +168,7 @@ The tracker with the site's own score: the ladder to Playable, then story, rende
 <details>
 <summary><b>⬆️ Updates</b>: channel, verification and rollback</summary>
 
-Parsed `BUILD.txt`, `larp.exe` verification, the update channel and the release list with the best package for this PC marked. One-click update, repair, rollback archives and install history. A package for a different platform is never installed silently. When GitHub's hourly limit for anonymous requests runs out, background checks pause for an hour and the launcher explains how a token raises the limit.
+Shows the parsed `BUILD.txt`, `larp.exe` verification, the update channel, and the release list with the best package for this PC highlighted. Offers one-click update, repair, rollback archives and install history. A package for another platform is never installed silently. If GitHub's hourly limit for anonymous requests runs out, background checks pause for an hour and the launcher explains how a token raises the limit.
 
 <img src="docs/screenshots/library-updates.png" width="820" alt="Updates">
 </details>
@@ -176,7 +176,7 @@ Parsed `BUILD.txt`, `larp.exe` verification, the update channel and the release 
 <details>
 <summary><b>🧩 Components</b>: upscalers and helpers in one click</summary>
 
-FSR, DLSS, Streamline, SDL3, OptiScaler, DittoSR and the MFG unlocker. **Find on this PC** looks in Steam, Epic and driver folders, **Install N recommended** installs what this GPU needs, and **Install everything** installs every component that can be fetched. Downloads come from official sources (FSR is SHA-256 checked).
+FSR, DLSS, Streamline, SDL3, OptiScaler, DittoSR and the MFG unlocker. **Find on this PC** looks in Steam, Epic and driver folders, **Install N recommended** installs what this GPU needs, and **Install everything** installs every component that can be downloaded. Downloads come from official sources, and FSR is SHA-256 checked.
 
 <img src="docs/screenshots/components.png" width="820" alt="Components">
 </details>
@@ -220,7 +220,7 @@ Quick start, controller prompts, upscalers, frame generation, and a searchable r
 <img src="docs/screenshots/help.png" width="820" alt="Help">
 </details>
 
-**Tray and single instance.** A tray icon (StatusNotifierItem on Linux, the notification area on Windows) offers show and hide, Play, Stop and Quit. Closing the window while a game runs keeps the launcher in the tray, or asks first when there is no tray. Only one launcher runs per user.
+**Tray and single instance.** A tray icon (StatusNotifierItem on Linux, the notification area on Windows) offers Show/Hide, Play, Stop and Quit. Closing the window while a game runs keeps the launcher in the tray, or asks first if no tray is available. Only one launcher instance runs per user.
 
 ## 🔀 Several builds side by side
 
@@ -233,12 +233,12 @@ Every library build has a **storage mode** (Library > Builds > Launch settings >
 | **Separate** | its own (`<data>/builds/<id>`) | its own | ✅ |
 
 - **Own caches** keeps translated shaders and warmed pipelines per build, so switching builds does not trigger the slow first start every time.
-- **Separate** starts with a copy of your `settings.ini`. Its Proton prefix is set up automatically before its first start. Saves are not copied: use **Copy saves here**, or share them through the vault.
-- **Start alongside** runs a build next to the active one, with its log lines tagged by name. If the two builds would share files, the launcher refuses and offers *Use separate storage and start*.
+- **Separate** starts with a copy of your `settings.ini`, and its Proton prefix is set up automatically before the first start. Saves are not copied: use **Copy saves here**, or share them through the vault.
+- **Start alongside** runs a build next to the active one, with its log lines tagged by name. If the two builds would share files, the launcher refuses and offers *Use separate storage and start* instead.
 
 ### 💾 Same saves or separate saves
 
-Two copies of the same build (or two different builds) can continue the **same game** or keep **separate games**. Storage mode and the save vault decide which:
+Two copies of the same build, or two different builds, can continue the **same game** or keep **separate games**. The storage mode and the save vault decide which:
 
 | Build A | Build B | Saves | Run at the same time? |
 | --- | --- | --- | :---: |
@@ -249,7 +249,7 @@ Two copies of the same build (or two different builds) can continue the **same g
 | Shared | Separate, not shared | different saves | ✅ |
 
 - Every save folder (the common one, each separate build and each account) is listed on the **Saves** page, where **Share** links it to the vault and **Keep separate** gives it its own copy again. Each build's row in Library says which saves it uses.
-- Two games never write the same save files: builds whose saves resolve to the same folder, directly or through the vault link, cannot run together.
+- Two games never write to the same save files: builds whose saves resolve to the same folder, directly or through the vault, cannot run together.
 - **Copy saves here** gives a separate build a copy of the common saves. It refuses when the build already uses the vault, because that would copy the vault onto itself.
 - **Delete saves...** on a shared folder warns that every linked build loses those saves. Deleting a build with its data only removes the vault *link*; the vault itself is never cleared.
 - Sharing, unsharing, restoring, importing and deleting saves wait until no game is running, including side-by-side games and games started outside the launcher.
@@ -274,7 +274,7 @@ The launcher also refuses to:
 - clear caches that a running game uses;
 - start a build that is already running.
 
-**Stop** asks the game to close and forces it after 10 seconds if it hangs.
+**Stop** asks the game to close, and forces it to quit after 10 seconds if it hangs.
 
 ## 🏗️ Architecture
 
@@ -317,7 +317,7 @@ flowchart TB
 | Application | `src/app/` | state, navigation, background tasks, game sessions, every operation |
 | Core | `src/core/` | builds, library, launch, saves, processes, disk, fps statistics; no UI code |
 
-Long work (downloads, extraction, shader runs) happens in background tasks that stream log lines and progress back to the UI thread, so the window never blocks.
+Long-running work (downloads, extraction, shader runs) happens in background tasks that stream log lines and progress back to the UI thread, so the window never freezes.
 
 ## 🔨 Build from source
 
@@ -339,7 +339,7 @@ sudo pacman -S libxkbcommon wayland libx11 mesa fontconfig
 .\build.ps1              # Windows
 ```
 
-The binary is `target/release/llauncher` (`llauncher.exe` on Windows). `cargo test` runs the unit tests (settings precedence, overlay, saves, storage copies, fps statistics, crash detection, process matching and more).
+The binary is written to `target/release/llauncher` (`llauncher.exe` on Windows). `cargo test` runs the unit tests (settings precedence, overlay, saves, storage copies, fps statistics, crash detection, process matching and more).
 
 ## 🖥️ Command line
 
@@ -359,7 +359,7 @@ The binary is `target/release/llauncher` (`llauncher.exe` on Windows). `cargo te
 | `LARP_ROOT` | where the larp package is found |
 | `LARP_LAUNCHER_TAB` | open a page, such as `play`, `library`, `saves` or `settings/storage` |
 | `LLAUNCHER_SNAPSHOT=<dir>` | render every page to PNG in `<dir>` and exit (how these screenshots were made) |
-| `LLAUNCHER_SNAPSHOT_HEIGHT=<px>` | with `LLAUNCHER_SNAPSHOT`, render taller pages to check what is below the fold |
+| `LLAUNCHER_SNAPSHOT_HEIGHT=<px>` | with `LLAUNCHER_SNAPSHOT`, render taller pages to check content below the fold |
 
 ## 📁 Files and folders
 
@@ -376,11 +376,11 @@ The binary is `target/release/llauncher` (`llauncher.exe` on Windows). `cargo te
 | Save backups | `~/.cache/larp/save-backups` |
 | Library builds | `~/.local/share/llauncher/builds` (changeable) |
 
-On Windows the config lives in `%APPDATA%\larp`. **Portable mode** keeps config, data, cache and accounts in one folder next to the Larp folder (default `Larp-Portable`).
+On Windows, the config lives in `%APPDATA%\larp`. **Portable mode** keeps config, data, caches and accounts in one folder next to the Larp folder (`Larp-Portable` by default).
 
 ## 📦 Releases
 
-Releases are built and published by [GitHub Actions](.github/workflows/release.yml) on every push to `main`:
+[GitHub Actions](.github/workflows/release.yml) builds and publishes a release on every push to `main`:
 
 | Situation | Result |
 | --- | --- |
@@ -388,7 +388,7 @@ Releases are built and published by [GitHub Actions](.github/workflows/release.y
 | Same version as an existing release | the release is rebuilt: the tag moves to the new commit, files are replaced, the changelog is regenerated |
 | Version with a suffix (`0.2.0-rc.1`) | published as a pre-release |
 
-The changelog is grouped by [Conventional Commit](https://www.conventionalcommits.org/) type (✨ features, 🐛 fixes, ⚡ performance, 💄 interface, ...). See [CONTRIBUTING.md](CONTRIBUTING.md).
+Release notes are grouped by [Conventional Commit](https://www.conventionalcommits.org/) type (✨ features, 🐛 fixes, ⚡ performance, 💄 interface, ...). See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## 🤝 Contributing
 
