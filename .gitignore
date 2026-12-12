@@ -1,1 +1,4 @@
 /target
+
+# Launcher state written when it runs from the repo root (dev runs)
+/larp/
