@@ -8,16 +8,10 @@
 [![GitHub](https://img.shields.io/badge/GitHub-PotenFYR--Studios-181717?style=for-the-badge&logo=github&logoColor=white&labelColor=1c1e26)](https://github.com/PotenFYR-Studios/LLauncher)
 [![Discord](https://img.shields.io/badge/Discord-Join%20us-5865F2?style=for-the-badge&logo=discord&logoColor=white&labelColor=1c1e26)](https://discord.com/invite/zUaN2FPBec)
 [![Website](https://img.shields.io/badge/Website-potenfyr.in-8b5cf6?style=for-the-badge&logo=googlechrome&logoColor=white&labelColor=1c1e26)](https://potenfyr.in)
-[![Releases](https://img.shields.io/github/v/release/PotenFYR-Studios/LLauncher?style=for-the-badge&logo=github&logoColor=white&labelColor=1c1e26&color=ff4f8b)](https://github.com/PotenFYR-Studios/LLauncher/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/PotenFYR-Studios/LLauncher/total?style=for-the-badge&logo=github&logoColor=white&labelColor=1c1e26&color=5b8def)](https://github.com/PotenFYR-Studios/LLauncher/releases)
 [![View](https://komarev.com/ghpvc/?username=PotenFYR-Studios-LLauncher&color=ff4f8b&style=for-the-badge&label=VIEW&labelColor=1c1e26)](https://github.com/PotenFYR-Studios/LLauncher)
 
-[![CI](https://img.shields.io/github/actions/workflow/status/PotenFYR-Studios/LLauncher/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI&color=2ea043&labelColor=1c1e26)](https://github.com/PotenFYR-Studios/LLauncher/actions/workflows/ci.yml)
-[![Release build](https://img.shields.io/github/actions/workflow/status/PotenFYR-Studios/LLauncher/release.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=release&color=2ea043&labelColor=1c1e26)](https://github.com/PotenFYR-Studios/LLauncher/actions/workflows/release.yml)
 [![Platforms](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20Windows%20%C2%B7%20x86__64%2FARM64-9b5cf6?style=flat-square&labelColor=1c1e26)](#-install)
-[![Rust](https://img.shields.io/badge/Rust-2024%20edition-dea584?style=flat-square&logo=rust&logoColor=white&labelColor=1c1e26)](https://www.rust-lang.org)
-[![Slint](https://img.shields.io/badge/UI-Slint%201.19-2379f4?style=flat-square&labelColor=1c1e26)](https://slint.dev)
-[![Unofficial](https://img.shields.io/badge/fan--made-unofficial-6e7681?style=flat-square&labelColor=1c1e26)](#%EF%B8%8F-legal-notice)
+[![Rust + Slint](https://img.shields.io/badge/Rust%20%2B%20Slint-2024%20edition%20%C2%B7%20Slint%201.19-dea584?style=flat-square&logo=rust&logoColor=white&labelColor=1c1e26)](https://www.rust-lang.org)
 [![license](https://img.shields.io/badge/License-Apache--2.0%20%2B%20Commons%20Clause-ff4f8b.svg?style=flat-square&labelColor=1c1e26)](LICENSE)
 
 [![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=20&pause=1200&color=FF4F8B&center=true&vCenter=true&width=800&lines=Profiles%2C+graphics%2C+components+and+builds+in+one+place;Smart+Tune+plans+settings+for+your+GPU+and+display;Several+builds+side+by+side%2C+one+shared+save+vault;Native+Rust+%2B+Slint+for+Linux+and+Windows;Unofficial+and+fan-made+%E2%80%94+no+game+files%2C+ever)](https://github.com/PotenFYR-Studios/LLauncher)
@@ -42,6 +36,7 @@ Profiles, graphics, components, builds, saves and updates in one place.
 | 🧭 [Tour](#-a-tour-of-the-launcher) | 🔀 [Builds side by side](#-several-builds-side-by-side) | 🛡️ [Safety](#%EF%B8%8F-what-is-never-touched) |
 | 🏗️ [Architecture](#%EF%B8%8F-architecture) | 🔨 [Build from source](#-build-from-source) | 🖥️ [Command line](#%EF%B8%8F-command-line) |
 | 📁 [Files and folders](#-files-and-folders) | 📦 [Releases](#-releases) | ⚖️ [Legal notice](#%EF%B8%8F-legal-notice) |
+| 🤝 [Contributing](#-contributing) | 📜 [License](#-license) | ⭐ [Star History](#-star-history) |
 
 ## 🚀 Install
 
