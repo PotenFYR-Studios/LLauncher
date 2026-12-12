@@ -33,7 +33,7 @@ libc = "0.2"
 ksni = { version = "0.3", features = ["blocking"] }
 [target.'cfg(windows)'.dependencies]
 tray-icon = "0.28"
-windows-sys = { version = "0.59", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Storage_FileSystem",
