@@ -1,0 +1,92 @@
+// Pieces that talk to the Ui global: action bars, file lists, link rows.
+
+import { Theme, Chip } from "theme.slint";
+import { Icon } from "icons.slint";
+import { Btn, ChipRow, IconText, Muted, Mono } from "widgets.slint";
+import { Ui, Action, FileRow, Link, InfoItem } from "data.slint";
+
+export component ActionBar inherits HorizontalLayout {
+    in property <[Action]> actions;
+    in property <bool> small: true;
+    spacing: 6px;
+    alignment: start;
+    for a in actions: Btn {
+        text: a.label;
+        icon: a.icon;
+        kind: a.kind;
+        small: root.small;
+        enabled: a.enabled;
+        clicked => { Ui.act(a.action, a.arg); }
+    }
+}
+
+// A list of files/folders: name, size, info and actions on the right.
+export component FileList inherits VerticalLayout {
+    in property <[FileRow]> rows;
+    in property <string> icon: Icon.file-text;
+    in property <color> icon-color: Theme.text-dim;
+    spacing: 2px;
+    for r in rows: Rectangle {
+        border-radius: 8px;
+        background: ta1.has-hover ? Theme.surface-2 : transparent;
+        ta1 := TouchArea { }
+        HorizontalLayout {
+            min-height: 44px;
+            padding: 8px;
+            padding-left: 10px;
+            spacing: 12px;
+            IconText { text: root.icon; color: root.icon-color; font-size: 17px; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: r.name; font-size: 13px; font-weight: 600; color: Theme.text; overflow: elide; vertical-alignment: center; }
+                    if r.size != "": Text { text: r.size; font-size: 12px; color: Theme.muted; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                if r.info != "": Muted { text: r.info; font-size: 12px; }
+                if r.path != "": Mono { text: r.path; font-size: 12px; color: Theme.faint; }
+            }
+            VerticalLayout {
+                alignment: center;
+                ActionBar { actions: r.actions; }
+            }
+        }
+    }
+}
+
+export component LinkRow inherits HorizontalLayout {
+    in property <[Link]> links;
+    spacing: 14px;
+    alignment: start;
+    for l in links: HorizontalLayout {
+        spacing: 4px;
+        IconText { text: Icon.arrow-square-out; font-size: 13px; color: Theme.cyan; }
+        Text {
+            text: l.label;
+            color: ta2.has-hover ? Theme.text : Theme.cyan;
+            font-size: 12px;
+            vertical-alignment: center;
+            ta2 := TouchArea { mouse-cursor: pointer; clicked => { Ui.open-url(l.url); } }
+        }
+    }
+}
+
+export component InfoList inherits VerticalLayout {
+    in property <[InfoItem]> items;
+    spacing: 10px;
+    for it in items: VerticalLayout {
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: it.title; font-size: 13px; font-weight: 700; color: Theme.text; vertical-alignment: center; overflow: elide; }
+            ChipRow { chips: it.chips; }
+            Rectangle { horizontal-stretch: 1; }
+            ActionBar { actions: it.actions; }
+            if it.url != "": Btn { icon: Icon.arrow-square-out; small: true; kind: 2; clicked => { Ui.open-url(it.url); } }
+        }
+        if it.text != "": Muted { text: it.text; font-size: 12px; }
+    }
+}

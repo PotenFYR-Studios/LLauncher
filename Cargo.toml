@@ -1,0 +1,48 @@
+[package]
+name = "llauncher"
+version = "0.1.0"
+edition = "2024"
+description = "LLauncher: a launcher for GTA VI PC builds (Larp, PortWatch-tracked projects and any GitHub repo): profiles, graphics, components, builds and updates"
+license-file = "LICENSE"
+authors = ["PotenFYR Studios"]
+repository = "https://github.com/PotenFYR-Studios/LLauncher"
+homepage = "https://potenfyr.in"
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "backend-winit", "renderer-femtovg", "renderer-software", "accessibility", "compat-1-2"] }
+rfd = "0.18"
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "3.6", features = ["json"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+sha2 = "0.11"
+hex = "0.4"
+image = { version = "0.25", default-features = false, features = ["png", "ico"] }
+log = "0.4"
+
+[build-dependencies]
+slint-build = "1.19"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# System tray: a StatusNotifierItem on Linux (no GTK dependency) and a native
+# Win32 notification icon on Windows.
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = { version = "0.3", features = ["blocking"] }
+[target.'cfg(windows)'.dependencies]
+tray-icon = "0.28"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

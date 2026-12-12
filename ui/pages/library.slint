@@ -1,0 +1,474 @@
+import { LineEdit, TextEdit, ComboBox, Switch, CheckBox } from "std-widgets.slint";
+import { Theme, Chip } from "../theme.slint";
+import { Icon } from "../icons.slint";
+import { Card, Btn, ChipView, ChipRow, KVList, Meter, IconText, Muted, Mono, Banner, StatRow, Toggle, Divider, Label } from "../widgets.slint";
+import { ActionBar, FileList, LinkRow, InfoList } from "../parts.slint";
+import { Ui, Release } from "../data.slint";
+
+component ReleaseList inherits VerticalLayout {
+    in property <[Release]> releases;
+    spacing: 4px;
+    for r in releases: VerticalLayout {
+        spacing: 4px;
+        Rectangle {
+            border-radius: 8px;
+            background: ta1.has-hover ? Theme.surface-3 : Theme.surface-2;
+            min-height: 38px;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 10px;
+                IconText { text: r.open ? Icon.caret-down : Icon.caret-right; font-size: 13px; }
+                Text { text: r.title; font-size: 13px; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+                Muted { text: r.subtitle; }
+                VerticalLayout { alignment: center; ChipRow { chips: r.chips; } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            ta1 := TouchArea { mouse-cursor: pointer; clicked => { Ui.act("toggle-release", r.key); } }
+        }
+        if r.open: VerticalLayout {
+            padding-left: 28px;
+            spacing: 4px;
+            if r.note != "": Muted { text: r.note; font-size: 12px; }
+            for a in r.rows: HorizontalLayout {
+                spacing: 10px;
+                min-height: 30px;
+                Mono { text: a.name; color: a.best ? Theme.good : Theme.text-dim; horizontal-stretch: 1; }
+                VerticalLayout { alignment: center; ChipRow { chips: a.chips; } }
+                Text { text: a.size; font-size: 12px; color: Theme.muted; vertical-alignment: center; width: 70px; horizontal-alignment: right; }
+                VerticalLayout {
+                    alignment: center;
+                    Btn { text: a.label; icon: Icon.download-simple; small: true; kind: a.best ? 4 : 0; enabled: !Ui.busy; clicked => { Ui.act(a.action, a.arg); } }
+                }
+            }
+        }
+    }
+}
+
+component Builds inherits VerticalLayout {
+    spacing: 16px;
+    Card {
+        title: "Installed builds";
+        icon: Icon.package;
+        if Ui.installs.length == 0: Muted { text: "No builds yet. Install a release or clone a source below, or add a folder that already has one."; }
+        for b in Ui.installs: Rectangle {
+            border-radius: 10px;
+            background: Theme.surface-2;
+            border-width: 1px;
+            border-color: b.active ? Theme.accent : Theme.line;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    IconText { text: b.active ? Icon.play-circle : Icon.package; font-size: 20px; color: b.active ? Theme.accent : Theme.text-dim; }
+                    Text { text: b.name; font-size: 14.5px; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+                    VerticalLayout { alignment: center; ChipRow { chips: b.chips; } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Mono { text: b.path; }
+                    if b.git != "": Muted { text: b.git; }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                ActionBar { actions: b.actions; }
+                if b.expanded: VerticalLayout {
+                    spacing: 6px;
+                    Label { text: "Storage"; font-weight: 600; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        Btn { text: "Shared"; small: true; kind: b.storage == "shared" ? 4 : 0; enabled: !b.running; clicked => { Ui.act2("install-storage", b.id, "shared"); } }
+                        Btn { text: "Own caches"; small: true; kind: b.storage == "caches" ? 4 : 0; enabled: !b.running; clicked => { Ui.act2("install-storage", b.id, "caches"); } }
+                        Btn { text: "Separate"; small: true; kind: b.storage == "separate" ? 4 : 0; enabled: !b.running; clicked => { Ui.act2("install-storage", b.id, "separate"); } }
+                    }
+                    Muted { text: b.storage-info; }
+                    Rectangle { height: 4px; }
+                    Muted { text: "Start command (empty = by layout; {game} and {dir} are substituted)"; }
+                    LineEdit { text: b.command; placeholder-text: "e.g. ./run.sh {game}"; accepted(t) => { Ui.act2("install-command", b.id, t); } }
+                    Muted { text: "Environment (KEY=value per line), saved when you press Save"; }
+                    env := TextEdit { text: b.env; height: 80px; }
+                    HorizontalLayout { alignment: start; Btn { text: "Save"; small: true; clicked => { Ui.act2("install-env", b.id, env.text); } } }
+                }
+            }
+        }
+        ActionBar { actions: Ui.library-actions; small: false; }
+    }
+    if Ui.perf-builds.length > 0: Card {
+        title: "Performance by build";
+        icon: Icon.gauge;
+        subtitle: "From larp's own frame reports while you play (the first minute of warm-up is left out). Time-weighted average, the slowest 5% of play time, the 99th percentile as max, and the settings in use.";
+        FileList { rows: Ui.perf-builds; icon: Icon.gauge; }
+        Label { text: "Recent sessions"; font-weight: 600; }
+        FileList { rows: Ui.perf-sessions; icon: Icon.clock; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            Btn { text: Ui.bench-label; icon: Icon.gauge; small: true; kind: 4; enabled: !Ui.game-running; clicked => { Ui.act("benchmark", ""); } }
+            Btn { text: "Clear history"; icon: Icon.trash; small: true; kind: 2; clicked => { Ui.act("perf-clear", ""); } }
+        }
+    }
+    if Ui.perf-builds.length == 0: Card {
+        title: "Performance by build";
+        icon: Icon.gauge;
+        subtitle: "Play a build (or run a benchmark) and its frame rate shows up here, so builds and settings can be compared.";
+        HorizontalLayout { alignment: start; Btn { text: Ui.bench-label; icon: Icon.gauge; small: true; kind: 4; enabled: !Ui.game-running; clicked => { Ui.act("benchmark", ""); } } }
+    }
+    Card {
+        title: "Add a source";
+        subtitle: "Any GitHub repository. Each source can install its releases or be cloned and built.";
+        icon: Icon.github-logo;
+        HorizontalLayout {
+            spacing: 8px;
+            LineEdit { text <=> Ui.new-source; placeholder-text: "owner/repo or https://github.com/owner/repo"; horizontal-stretch: 2; edited(t) => { Ui.text-changed("new-source", t); } }
+            LineEdit { text <=> Ui.new-source-name; placeholder-text: "name (optional)"; horizontal-stretch: 1; }
+            Btn { text: "Add"; icon: Icon.plus; kind: 4; enabled: Ui.new-source-valid; clicked => { Ui.act("add-source", ""); } }
+        }
+        if Ui.new-source != "" && !Ui.new-source-valid: Text { text: "Not a GitHub repository."; color: Theme.warn; font-size: 12px; }
+    }
+    Card {
+        title: "Sources";
+        icon: Icon.stack;
+        inner-spacing: 6px;
+        for s in Ui.sources: VerticalLayout {
+            spacing: 6px;
+            Rectangle {
+                border-radius: 9px;
+                background: ta2.has-hover ? Theme.surface-2 : transparent;
+                min-height: 40px;
+                ta2 := TouchArea { mouse-cursor: pointer; clicked => { Ui.act("toggle-source", s.id); } }
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 6px;
+                    spacing: 10px;
+                    IconText { text: s.open ? Icon.caret-down : Icon.caret-right; font-size: 13px; }
+                    Text { text: s.name; font-size: 14px; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+                    VerticalLayout { alignment: center; ChipRow { chips: s.chips; } }
+                    Text {
+                        text: s.repo;
+                        color: link.has-hover ? Theme.text : Theme.cyan;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        link := TouchArea { mouse-cursor: pointer; clicked => { Ui.open-url("https://github.com/" + s.repo); } }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    VerticalLayout { alignment: center; Btn { icon: Icon.arrow-clockwise; small: true; kind: 2; clicked => { Ui.act("fetch-source", s.id); } } }
+                    VerticalLayout { alignment: center; Btn { text: "Clone"; icon: Icon.git-branch; small: true; enabled: !Ui.busy; clicked => { Ui.act("clone-source", s.id); } } }
+                    if !s.builtin: VerticalLayout { alignment: center; Btn { text: "Remove"; small: true; kind: 2; clicked => { Ui.act("remove-source", s.id); } } }
+                }
+            }
+            if s.open: VerticalLayout {
+                padding-left: 30px;
+                spacing: 6px;
+                if s.note != "": Muted { text: s.note; }
+                if s.loading: Muted { text: "Reading releases…"; }
+                if s.error != "": Text { text: s.error; color: Theme.bad; font-size: 12px; wrap: word-wrap; }
+                if !s.loading && s.error == "" && s.releases.length == 0: Muted { text: "No releases published: clone it to get the source."; }
+                ReleaseList { releases: s.releases; }
+            }
+        }
+    }
+    Card {
+        title: "Library storage";
+        icon: Icon.hard-drives;
+        HorizontalLayout {
+            spacing: 10px;
+            Muted { text: "Folder"; }
+            Mono { text: Ui.library-dir; horizontal-stretch: 1; }
+            VerticalLayout { alignment: center; ChipView { text: Ui.library-size; tone: 5; } }
+            Btn { text: "Open"; icon: Icon.folder-open; small: true; clicked => { Ui.act("open-library", ""); } }
+            Btn { text: "Change"; icon: Icon.pencil-simple; small: true; clicked => { Ui.act("pick-library-dir", ""); } }
+        }
+        Toggle {
+            text: "Shallow clones";
+            hint: "Faster and smaller; enough to build and pull.";
+            checked: Ui.shallow-clones;
+            toggled(v) => { Ui.act("pref", v ? "shallow_clones=1" : "shallow_clones=0"); }
+        }
+        Toggle {
+            text: "Install components with new builds";
+            hint: "After a build is installed, its missing recommended components (FSR, SDL3, DLSS on NVIDIA…) are installed too.";
+            checked: Ui.auto-components;
+            toggled(v) => { Ui.act("pref", v ? "auto_components=1" : "auto_components=0"); }
+        }
+        Muted { text: "Deleting a build removes only its folder. Saves, settings.ini, linux.env, the save vault and backups are never touched; delete saves under Saves."; }
+    }
+}
+
+component Updates inherits VerticalLayout {
+    spacing: 16px;
+    Rectangle {
+        border-radius: 14px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Ui.upd-offer != "" ? Theme.accent : Theme.line;
+        VerticalLayout {
+            padding: 22px;
+            spacing: 12px;
+            if !Ui.upd-has-build: VerticalLayout {
+                spacing: 4px;
+                Text { text: "No BUILD.txt in the active build"; font-size: 16px; font-weight: 700; color: Theme.warn; }
+                Muted { text: "Install a FULL package below to get a versioned build."; }
+            }
+            if Ui.upd-has-build: HorizontalLayout {
+                spacing: 16px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 6px;
+                    Text { text: "Installed build"; font-size: 13px; color: Theme.muted; }
+                    Text { text: Ui.upd-tag; font-size: 28px; font-weight: 800; color: Theme.text; }
+                    ChipRow { chips: Ui.upd-chips; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    if Ui.upd-offer != "": Btn { text: "Update to " + Ui.upd-offer; icon: Icon.arrow-circle-down; kind: 1; big: true; enabled: !Ui.busy; clicked => { Ui.act("update-now", ""); } }
+                    if Ui.upd-offer == "" && Ui.upd-current: HorizontalLayout {
+                        spacing: 8px;
+                        IconText { text: Icon.check-circle; color: Theme.good; font-size: 20px; }
+                        Text { text: "Up to date"; color: Theme.good; font-size: 16px; font-weight: 700; vertical-alignment: center; }
+                    }
+                }
+            }
+            if Ui.upd-has-build: KVList { items: Ui.upd-info; key-width: 140px; }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Btn { text: "Re-verify files"; icon: Icon.shield-check; small: true; clicked => { Ui.act("verify-exe", ""); } }
+                Btn { text: "Open program folder"; icon: Icon.folder-open; small: true; clicked => { Ui.act("open-root", ""); } }
+                if Ui.upd-can-repair: Btn { text: "Repair (reinstall FULL)"; icon: Icon.wrench; small: true; enabled: !Ui.busy; clicked => { Ui.act("repair", ""); } }
+            }
+        }
+    }
+    Card {
+        title: "Channel";
+        icon: Icon.broadcast;
+        HorizontalLayout {
+            spacing: 10px;
+            ComboBox {
+                width: 180px;
+                model: Ui.channels;
+                current-index: Ui.channel-index;
+                selected(v) => { Ui.text-changed("channel", v); }
+            }
+            Btn { text: Ui.upd-checking ? "Checking…" : "Check now"; icon: Icon.arrow-clockwise; enabled: !Ui.upd-checking; clicked => { Ui.act("check-updates", ""); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        HorizontalLayout {
+            spacing: 24px;
+            alignment: start;
+            CheckBox { text: "Show every platform"; checked: Ui.upd-all-flavors; toggled => { Ui.act("pref", self.checked ? "all_flavors=1" : "all_flavors=0"); } }
+            CheckBox { text: "Check at start"; checked: Ui.upd-auto-check; toggled => { Ui.act("pref", self.checked ? "auto_check_updates=1" : "auto_check_updates=0"); } }
+            CheckBox { text: "Keep downloaded packages"; checked: Ui.keep-downloads; toggled => { Ui.act("pref", self.checked ? "keep_downloads=1" : "keep_downloads=0"); } }
+        }
+        if Ui.upd-error != "": Text { text: Ui.upd-error; color: Theme.bad; font-size: 13px; wrap: word-wrap; }
+        Muted { text: "Linux takes the Linux package; Windows takes NVIDIA, AMD or Arc to match the render GPU. UPDATE packages only go over a FULL install of the same version line."; }
+    }
+    Card {
+        title: "Available builds";
+        icon: Icon.cloud-arrow-down;
+        if Ui.upd-empty != "": Muted { text: Ui.upd-empty; }
+        ReleaseList { releases: Ui.releases; }
+    }
+    Card {
+        title: "Rollback";
+        icon: Icon.clock-counter-clockwise;
+        if Ui.rollbacks.length == 0: Muted { text: "No rollback archives yet. One is made automatically before every install."; }
+        FileList { rows: Ui.rollbacks; icon: Icon.archive-box; icon-color: Theme.text-dim; }
+        Mono { text: Ui.rollback-dir; color: Theme.faint; }
+    }
+    if Ui.downloads.length > 0: Card {
+        title: "Downloaded packages";
+        icon: Icon.download-simple;
+        FileList { rows: Ui.downloads; icon: Icon.package; }
+        HorizontalLayout { alignment: start; Btn { text: "Delete all (" + Ui.downloads-total + ")"; icon: Icon.trash; kind: 3; small: true; clicked => { Ui.act("delete-downloads", ""); } } }
+    }
+    if Ui.history.length > 0: Card {
+        title: "Install history";
+        icon: Icon.clock;
+        FileList { rows: Ui.history; icon: Icon.check-circle; icon-color: Theme.good; }
+    }
+}
+
+component PortWatch inherits VerticalLayout {
+    spacing: 16px;
+    Rectangle {
+        border-radius: 14px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Ui.pw-error != "" ? #ff547066 : Theme.line;
+        VerticalLayout {
+            padding: 20px;
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 14px;
+                IconText { text: Icon.broadcast; font-size: 26px; color: Theme.text-dim; }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Text { text: "GTA VI PC projects"; font-size: 20px; font-weight: 800; color: Theme.text; vertical-alignment: center; }
+                        VerticalLayout { alignment: center; ChipRow { chips: Ui.pw-chips; } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    Muted { text: "PortWatch's own 0 to 100 score: the ladder to Playable, then story, rendering, frame rate and stability. Availability is a status, not a ranking."; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Btn { text: Ui.pw-loading ? "Updating…" : "Update now"; icon: Icon.arrow-clockwise; kind: 1; enabled: !Ui.pw-loading; clicked => { Ui.act("pw-refresh", ""); } }
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                CheckBox { text: "Update automatically every"; checked: Ui.pw-auto; toggled => { Ui.act("pref", self.checked ? "portwatch_auto=1" : "portwatch_auto=0"); } }
+                ComboBox { width: 90px; model: Ui.pw-intervals; current-index: Ui.pw-interval-index; selected(v) => { Ui.text-changed("pw-interval", v); } }
+                Muted { text: "min · " + Ui.pw-next + " · " + Ui.pw-fetched; horizontal-stretch: 1; }
+                Btn { text: "portwatch-vi.xyz"; icon: Icon.arrow-square-out; small: true; kind: 2; clicked => { Ui.act("pw-site", ""); } }
+            }
+            if Ui.pw-error != "": Text { text: Ui.pw-error + ". The last good copy stays listed; it retries automatically."; color: Theme.bad; font-size: 13px; wrap: word-wrap; }
+        }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        alignment: start;
+        Btn { text: Ui.pw-projects-count; kind: Ui.pw-view == "projects" ? 4 : 0; clicked => { Ui.act("pw-view", "projects"); } }
+        Btn { text: Ui.pw-lab-count; kind: Ui.pw-view == "lab" ? 4 : 0; clicked => { Ui.act("pw-view", "lab"); } }
+        Btn { text: "More from the tracker"; kind: Ui.pw-view == "more" ? 4 : 0; clicked => { Ui.act("pw-view", "more"); } }
+    }
+    if Ui.pw-view == "projects": Card {
+        inner-spacing: 10px;
+        LineEdit { text <=> Ui.pw-query; placeholder-text: "Search project, repo, summary…"; edited(t) => { Ui.text-changed("pw-query", t); } }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Label { text: "GPU"; color: Theme.muted; font-size: 12px; }
+            ComboBox { width: 100px; model: Ui.pw-gpus; current-index: Ui.pw-gpu-index; selected(v) => { Ui.text-changed("pw-gpu", v); } }
+            Label { text: "Tier"; color: Theme.muted; font-size: 12px; }
+            ComboBox { width: 120px; model: Ui.pw-tiers; current-index: Ui.pw-tier-index; selected(v) => { Ui.text-changed("pw-tier", v); } }
+            Label { text: "Sort"; color: Theme.muted; font-size: 12px; }
+            ComboBox { width: 160px; model: Ui.pw-sorts; current-index: Ui.pw-sort-index; selected(v) => { Ui.text-changed("pw-sort", v); } }
+        }
+        HorizontalLayout {
+            spacing: 14px;
+            CheckBox { text: "Show taken-down projects"; checked: Ui.pw-show-unavailable; toggled => { Ui.act("pw-unavailable", self.checked ? "1" : "0"); } }
+            Muted { text: "“Available” means the repository can still be cloned. Taken-down projects keep their real score; they are never mirrored."; horizontal-stretch: 1; }
+            Btn { text: "Reset"; icon: Icon.x; small: true; kind: 2; clicked => { Ui.act("pw-reset", ""); } }
+        }
+    }
+    if Ui.pw-view == "projects": VerticalLayout {
+        spacing: 8px;
+        Text { text: Ui.projects-title; font-size: 13px; font-weight: 700; color: Theme.text-dim; }
+        for p in Ui.projects: Rectangle {
+            border-radius: 11px;
+            background: p.expanded ? Theme.surface-2 : Theme.surface;
+            border-width: 1px;
+            border-color: p.expanded ? Theme.tone(p.tone).with-alpha(0.5) : Theme.line;
+            opacity: p.dim ? 0.72 : 1.0;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Rectangle {
+                        width: 36px;
+                        height: 36px;
+                        border-radius: 18px;
+                        background: Theme.tone(p.tone).with-alpha(0.14);
+                        border-width: 1px;
+                        border-color: Theme.tone(p.tone).with-alpha(0.45);
+                        Text { text: p.rank; font-size: 14px; font-weight: 800; color: Theme.tone(p.tone); horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 5px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: p.name; font-size: 15px; font-weight: 700; color: p.dim ? Theme.muted : Theme.text; vertical-alignment: center; }
+                            ChipRow { chips: p.chips; }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        if p.sub != "": Text { text: p.sub; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Meter { width: 220px; value: p.progress; tone: p.tone; y: (parent.height - 8px) / 2; }
+                    Text { text: p.progress-text; font-size: 13px; font-weight: 700; color: Theme.tone(p.tone); vertical-alignment: center; }
+                    VerticalLayout { alignment: center; ChipRow { chips: p.stats; } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    ActionBar { actions: p.actions; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Btn { text: p.expanded ? "Less" : "Details"; icon: p.expanded ? Icon.caret-up : Icon.caret-down; small: true; kind: 2; clicked => { Ui.act("pw-expand", p.id); } }
+                }
+                if p.expanded: VerticalLayout {
+                    spacing: 8px;
+                    Divider { }
+                    for m in p.milestones: HorizontalLayout {
+                        spacing: 10px;
+                        Text { text: m.label; width: 110px; font-size: 12px; color: Theme.muted; vertical-alignment: center; }
+                        Meter { width: 200px; value: m.value.to-float(); tone: m.tone; y: (parent.height - 8px) / 2; }
+                        Text { text: m.note; font-size: 12px; color: Theme.muted; vertical-alignment: center; }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    Text { text: p.details; font-size: 12px; color: Theme.text-dim; wrap: word-wrap; }
+                    LinkRow { links: p.links; }
+                }
+            }
+        }
+    }
+    if Ui.pw-view == "lab": Card {
+        title: "PortWatch Lab";
+        subtitle: Ui.lab-head;
+        icon: Icon.flask;
+        inner-spacing: 6px;
+        for l in Ui.lab: HorizontalLayout {
+            spacing: 10px;
+            min-height: 36px;
+            Text { text: l.rank; width: 22px; font-size: 13px; font-weight: 800; color: l.rank <= 3 ? Theme.text : Theme.muted; vertical-alignment: center; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 3px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: l.name; font-size: 13px; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+                    ChipRow { chips: l.chips; }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                Muted { text: l.info; font-size: 12px; }
+            }
+            Meter { width: 120px; value: l.score; tone: 6; y: (parent.height - 8px) / 2; }
+            Text { text: l.score-text; width: 40px; font-size: 12px; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+            VerticalLayout { alignment: center; ActionBar { actions: l.actions; } }
+        }
+    }
+    if Ui.pw-view == "more" && Ui.pw-candidates.length > 0: Card {
+        title: "New candidates";
+        subtitle: "Repositories the tracker's scout found but has not assessed yet. High substance usually means real code, tests and recent commits.";
+        InfoList { items: Ui.pw-candidates; }
+    }
+    if Ui.pw-view == "more" && Ui.pw-tools.length > 0: Card {
+        title: "Tools";
+        subtitle: "Archive toolkits, launchers and helpers, not full game ports.";
+        InfoList { items: Ui.pw-tools; }
+    }
+    if Ui.pw-view == "more" && Ui.pw-safety.length > 0: Card {
+        title: "Takedowns & safety";
+        InfoList { items: Ui.pw-safety; }
+    }
+    if Ui.pw-view == "more" && Ui.pw-news.length > 0: Card {
+        title: "News from the tracker";
+        InfoList { items: Ui.pw-news; }
+    }
+}
+
+export component LibraryPage inherits VerticalLayout {
+    spacing: 16px;
+    if Ui.sub == "builds": Builds { }
+    if Ui.sub == "updates": Updates { }
+    if Ui.sub == "portwatch": PortWatch { }
+}

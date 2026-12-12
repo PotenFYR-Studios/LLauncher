@@ -1,0 +1,73 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "../icons.slint";
+import { Card, Btn, ChipView, ChipRow, StatRow, IconText, Muted, Mono } from "../widgets.slint";
+import { ActionBar, FileList } from "../parts.slint";
+import { Ui } from "../data.slint";
+
+export component ComponentsPage inherits VerticalLayout {
+    spacing: 16px;
+    Card {
+        StatRow { stats: Ui.comp-stats; }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Btn { text: Ui.comp-auto-label; icon: Icon.download-simple; kind: 1; enabled: Ui.comp-can-auto && !Ui.busy; clicked => { Ui.act("comp-auto", ""); } }
+            Btn { text: Ui.comp-scanning ? "Scanning…" : "Find on this PC"; icon: Icon.magnifying-glass; enabled: !Ui.comp-scanning; clicked => { Ui.act("comp-scan", ""); } }
+            Btn { text: "Install everything"; icon: Icon.download-simple; enabled: !Ui.busy; clicked => { Ui.act("comp-all", ""); } }
+            Btn { text: "Re-detect"; icon: Icon.arrow-clockwise; clicked => { Ui.act("comp-redetect", ""); } }
+            if Ui.comp-scan-text != "": Muted { text: Ui.comp-scan-text; }
+        }
+        Muted { text: "Auto-install takes the newest 64-bit copy found on this PC (Steam, Epic, NVIDIA driver folders…) and downloads anything else from its official source. FSR is SHA-256 checked."; }
+    }
+    for c in Ui.comps: Rectangle {
+        border-radius: Theme.radius;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.line;
+        opacity: c.applicable ? 1.0 : 0.6;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 14px;
+                Rectangle {
+                    width: 42px;
+                    height: 42px;
+                    border-radius: 10px;
+                    background: (c.present ? Theme.good : Theme.text-dim).with-alpha(0.1);
+                    border-width: 1px;
+                    border-color: (c.present ? Theme.good : Theme.text-dim).with-alpha(0.3);
+                    IconText { text: c.icon; font-size: 21px; color: c.present ? Theme.good : Theme.text-dim; horizontal-alignment: center; }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: c.name; font-size: 15px; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+                        ChipRow { chips: c.chips; }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    Muted { text: c.blurb; }
+                }
+            }
+            if c.location != "": HorizontalLayout {
+                spacing: 10px;
+                Mono { text: c.location; }
+                Mono { text: c.files; color: Theme.good.with-alpha(0.8); horizontal-stretch: 1; }
+            }
+            if c.found.length > 0: VerticalLayout {
+                spacing: 2px;
+                Text { text: "Found on this PC"; font-size: 13px; font-weight: 600; color: Theme.text-dim; }
+                FileList { rows: c.found; icon: Icon.file-text; icon-color: Theme.text-dim; }
+            }
+            ActionBar { actions: c.actions; }
+        }
+    }
+    Card {
+        title: "Clean up";
+        icon: Icon.broom;
+        ChipRow { chips: Ui.comp-cleanup; }
+        ActionBar { actions: Ui.comp-cleanup-actions; }
+    }
+}

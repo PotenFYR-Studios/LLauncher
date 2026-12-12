@@ -1,0 +1,33 @@
+name: 🔒 Security Concern
+description: Hardening guidance, security documentation gaps, or questions about security behavior
+labels: [security]
+title: "[Security]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > [!CAUTION]
+        > **Do not describe an exploitable vulnerability here.** This form is public. For actual vulnerabilities, use the confidential process in [SECURITY.md](../blob/main/SECURITY.md) (GitHub private vulnerability reporting).
+
+        Use this form for public-facing security topics: how downloads are verified, how tokens are stored, or how a safety check is *documented* to behave.
+
+  - type: dropdown
+    id: topic
+    attributes:
+      label: Topic
+      options:
+        - Download / checksum verification behavior
+        - GitHub token storage and use
+        - Safety checks (what is never deleted or touched)
+        - Security behavior is documented incorrectly
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What should be clarified, corrected, or documented? Include the relevant README section or setting.
+    validations:
+      required: true

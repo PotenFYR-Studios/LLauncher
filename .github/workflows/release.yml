@@ -1,0 +1,174 @@
+# Build LLauncher for every platform and publish a GitHub release named after
+# the version in Cargo.toml.
+#
+# - A new version creates the release v<version>.
+# - The same version again (a push without a version bump, or a manual run)
+#   rebuilds it: the tag moves to the new commit, the files are replaced and
+#   the changelog is regenerated.
+name: Release
+
+on:
+  push:
+    branches: [main, master]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - ".github/ISSUE_TEMPLATE/**"
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: "Mark as a pre-release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  meta:
+    name: 🏷️ Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        name: Read the version from Cargo.toml
+        run: |
+          version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)
+          [ -n "$version" ] || { echo "::error::no version in Cargo.toml"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "### 🏷️ Version v$version" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: ${{ matrix.name }}
+    needs: meta
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "🐧 Linux x86_64", os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, platform: linux-x86_64, optional: false }
+          - { name: "🐧 Linux ARM64", os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, platform: linux-aarch64, optional: false }
+          - { name: "🪟 Windows x86_64", os: windows-latest, target: x86_64-pc-windows-msvc, platform: windows-x86_64, optional: false }
+          - { name: "🪟 Windows ARM64", os: windows-11-arm, target: aarch64-pc-windows-msvc, platform: windows-aarch64, optional: true }
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.optional }}
+    env:
+      PKG: llauncher-${{ needs.meta.outputs.version }}-${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev libudev-dev libfontconfig1-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: 🧪 Test
+        run: cargo test --locked --target ${{ matrix.target }}
+
+      - name: 🔨 Build
+        run: cargo build --locked --release --target ${{ matrix.target }}
+
+      - name: 📦 Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p "$PKG"
+          cp "target/${{ matrix.target }}/release/llauncher" "$PKG/"
+          cp README.md LICENSE COMMONS-CLAUSE NOTICE.md "$PKG/"
+          cp assets/logo-256.png "$PKG/llauncher.png"
+          tar -czf "$PKG.tar.gz" "$PKG"
+
+      - name: 📦 Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force $env:PKG | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/llauncher.exe" $env:PKG
+          Copy-Item README.md, LICENSE, COMMONS-CLAUSE, NOTICE.md $env:PKG
+          Compress-Archive -Path $env:PKG -DestinationPath "$env:PKG.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}
+          path: |
+            ${{ env.PKG }}.tar.gz
+            ${{ env.PKG }}.zip
+          if-no-files-found: error
+
+  publish:
+    name: 🚀 Publish
+    needs: [meta, build]
+    # Publish when the required builds passed (the optional ARM64 Windows
+    # build may fail without blocking the release).
+    if: ${{ !cancelled() && needs.meta.result == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Check the required builds
+        run: |
+          for p in linux-x86_64.tar.gz linux-aarch64.tar.gz windows-x86_64.zip; do
+            f="dist/llauncher-$VERSION-$p"
+            [ -f "$f" ] || { echo "::error::$f is missing; not publishing."; exit 1; }
+          done
+
+      - name: 📦 Source archive and checksums
+        run: |
+          git archive --format=tar.gz --prefix="llauncher-$VERSION/" -o "dist/llauncher-$VERSION-source.tar.gz" HEAD
+          cd dist && sha256sum llauncher-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: 📝 Changelog
+        run: |
+          bash .github/scripts/changelog.sh "$VERSION" "$GITHUB_REPOSITORY" "$GITHUB_SHA" > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 🏷️ Tag v${{ env.VERSION }} at this commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f -a "v$VERSION" -m "LLauncher v$VERSION" "$GITHUB_SHA"
+          git push -f origin "refs/tags/v$VERSION"
+
+      - name: 🚀 Create or update the release
+        run: |
+          tag="v$VERSION"
+          pre=""
+          if [ "${{ inputs.prerelease }}" = "true" ] || [[ "$VERSION" == *-* ]]; then pre="--prerelease"; fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag exists: replacing its files and changelog (rebuild)."
+            # Drop files from the previous build that this build does not make.
+            for old in $(gh release view "$tag" --json assets -q '.assets[].name'); do
+              [ -f "dist/$old" ] || gh release delete-asset "$tag" "$old" -y
+            done
+            gh release upload "$tag" dist/* --clobber
+            gh release edit "$tag" --title "LLauncher $tag" --notes-file notes.md $pre
+          else
+            gh release create "$tag" dist/* --title "LLauncher $tag" --notes-file notes.md --verify-tag $pre
+          fi

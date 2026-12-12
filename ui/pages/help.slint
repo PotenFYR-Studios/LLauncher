@@ -1,0 +1,33 @@
+import { LineEdit } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Icon } from "../icons.slint";
+import { Card, Muted } from "../widgets.slint";
+import { LinkRow } from "../parts.slint";
+import { Ui } from "../data.slint";
+
+export component HelpPage inherits VerticalLayout {
+    spacing: 16px;
+    Card {
+        LineEdit {
+            text <=> Ui.help-query;
+            placeholder-text: "Search: prompts, frame generation, 4K, shader, portable…";
+            edited(t) => { Ui.text-changed("help-query", t); }
+        }
+        LinkRow { links: Ui.help-links; }
+    }
+    if Ui.help-sections.length == 0: Card { Muted { text: "No match. Try a shorter word, or clear the search."; } }
+    for s in Ui.help-sections: Card {
+        title: s.title;
+        Text { text: s.body; font-size: 13px; color: Theme.text-dim; wrap: word-wrap; }
+    }
+    if Ui.option-reference.length > 0: Card {
+        title: "Option reference";
+        subtitle: "Generated from settings.ini's own comments, so it always matches the installed build.";
+        for o in Ui.option-reference: VerticalLayout {
+            spacing: 3px;
+            padding-bottom: 6px;
+            Text { text: o.title; font-size: 13px; font-weight: 700; color: Theme.text; }
+            Text { text: o.body; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
+        }
+    }
+}

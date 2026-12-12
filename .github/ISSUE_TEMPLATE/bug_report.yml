@@ -1,0 +1,76 @@
+name: 🐛 Bug report
+description: Something in LLauncher does not work as described.
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. Please search the existing issues first.
+
+        **Do not** attach game files, keys, or links to copies of the game. Issues that ask for, or point to, pirated content are closed and locked.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+      placeholder: "I pressed Start alongside on a Separate build and..."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: LLauncher version
+      description: Shown at the bottom of the sidebar.
+      placeholder: v0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux (Wayland)
+        - Linux (X11)
+        - Steam Deck / SteamOS
+        - Windows 11
+        - Windows 10
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: distro
+    attributes:
+      label: Distribution, desktop and GPU
+      placeholder: "CachyOS, KDE Plasma 6.4, RX 9070 XT, Mesa 25.2"
+  - type: input
+    id: build
+    attributes:
+      label: Game build
+      description: The build and version from Library > Builds.
+      placeholder: "Larp v1.3.1-linux-rc.4, shared storage"
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Open the log drawer (Show log), copy the last lines, and paste them here. Remove anything private.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched the existing issues.
+          required: true
+        - label: I own a legal copy of the game, and this report contains no game files or piracy links.
+          required: true

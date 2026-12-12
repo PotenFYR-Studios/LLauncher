@@ -1,0 +1,162 @@
+import { LineEdit } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Icon } from "../icons.slint";
+import { Card, Btn, ChipView, ChipRow, KVList, Meter, OptList, IconText, Muted, Mono, Banner, SegTabs, Toggle } from "../widgets.slint";
+import { Ui } from "../data.slint";
+
+component ProfileBanner inherits Banner {
+    icon: Icon.sliders-horizontal;
+    tone: 5;
+    text: Ui.profile-text;
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        Btn { text: "Launcher settings"; small: true; clicked => { Ui.navigate("settings", "launcher"); } }
+        Btn { text: "Clear launcher values"; small: true; kind: 2; clicked => { Ui.act("profile-clear", ""); } }
+    }
+}
+
+component Groups inherits VerticalLayout {
+    spacing: 16px;
+    for g in Ui.opt-groups: Card {
+        title: g.title;
+        subtitle: g.note;
+        inner-spacing: 8px;
+        OptList {
+            options: g.options;
+            set(k, v) => { Ui.set-opt(k, v); }
+            reset(k) => { Ui.reset-opt(k); }
+        }
+    }
+}
+
+component Frames inherits VerticalLayout {
+    spacing: 16px;
+    Card {
+        title: "Budget meter";
+        icon: Icon.gauge;
+        HorizontalLayout {
+            spacing: 10px;
+            ChipView { text: Ui.budget-verdict; tone: Ui.budget-tone; }
+            Muted { text: Ui.budget-text; horizontal-stretch: 1; }
+        }
+        Meter { value: Ui.budget-fraction; tone: Ui.budget-tone; text: Ui.budget-bar; }
+        KVList { items: Ui.budget-kv; key-width: 200px; }
+        Muted { text: Ui.budget-advice; }
+    }
+    Groups { }
+    Card {
+        title: "Upscalers, generators & mods";
+        subtitle: "What the active build has. Install, update or remove them on Components.";
+        ChipRow { chips: Ui.scalers; }
+        HorizontalLayout {
+            alignment: start;
+            Btn { text: "Manage components"; icon: Icon.puzzle-piece; small: true; clicked => { Ui.navigate("components", ""); } }
+        }
+    }
+}
+
+component Display inherits VerticalLayout {
+    spacing: 16px;
+    Card {
+        title: "Displays";
+        icon: Icon.monitor;
+        KVList { items: Ui.displays; key-width: 110px; }
+        if Ui.display-warning != "": Text { text: Ui.display-warning; color: Theme.warn; font-size: 12px; wrap: word-wrap; }
+        HorizontalLayout {
+            alignment: start;
+            Btn { text: "Detect again"; icon: Icon.arrow-clockwise; small: true; clicked => { Ui.act("redetect-hw", ""); } }
+        }
+    }
+    Groups { }
+}
+
+component AllOptions inherits VerticalLayout {
+    spacing: 16px;
+    if !Ui.has-settings: Banner {
+        icon: Icon.warning;
+        tone: 2;
+        text: "No settings.ini yet. Start the game once (or press F10 in game and change anything) and the layer writes it; this page then lists every option.";
+        HorizontalLayout { alignment: start; Btn { text: "Reload"; small: true; clicked => { Ui.act("reload-settings", ""); } } }
+    }
+    if Ui.has-settings: Card {
+        inner-spacing: 10px;
+        HorizontalLayout {
+            spacing: 10px;
+            LineEdit {
+                horizontal-stretch: 1;
+                text <=> Ui.options-query;
+                placeholder-text: "Search: resolution, shadow, hdr, texture…";
+                edited(t) => { Ui.text-changed("options-query", t); }
+            }
+            VerticalLayout { alignment: center; ChipView { text: Ui.options-count; tone: 0; } }
+        }
+        SegTabs {
+            tabs: Ui.sections;
+            current: Ui.section;
+            select(id) => { Ui.act("section", id); }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            IconText { text: Icon.file-text; font-size: 14px; color: Theme.muted; }
+            Mono { text: Ui.settings-path; horizontal-stretch: 1; }
+            Btn { text: "Reload"; icon: Icon.arrow-clockwise; small: true; kind: 2; clicked => { Ui.act("reload-settings", ""); } }
+            Btn { text: "Open"; icon: Icon.folder-open; small: true; kind: 2; clicked => { Ui.act("open-settings-folder", ""); } }
+            Btn { text: "Edit"; icon: Icon.file-text; small: true; kind: 2; clicked => { Ui.act("edit-settings", ""); } }
+        }
+    }
+    if Ui.has-settings: Card {
+        inner-spacing: 6px;
+        if Ui.all-options.length == 0: Muted { text: "Nothing matches that search in this group."; }
+        OptList {
+            options: Ui.all-options;
+            set(k, v) => { Ui.set-opt(k, v); }
+            reset(k) => { Ui.reset-opt(k); }
+        }
+    }
+    if Ui.has-settings: Card {
+        title: "settings.ini maintenance";
+        subtitle: "These buttons modify settings.ini itself. A copy of the file as it was before the launcher first changed it is kept next to it.";
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Btn { text: "Reset every option"; icon: Icon.arrow-counter-clockwise; small: true; kind: 3; clicked => { Ui.act("reset-settings", ""); } }
+            Btn { text: "Restore backup"; icon: Icon.clock-counter-clockwise; small: true; clicked => { Ui.act("restore-settings", ""); } }
+        }
+    }
+}
+
+component BuildOptions inherits VerticalLayout {
+    spacing: 16px;
+    if !Ui.has-schema: Banner {
+        icon: Icon.sliders-horizontal;
+        tone: 2;
+        text: "The active build ships no described settings file (such as run.conf.default), so there is nothing to list. Larp builds keep their options on Frames, Display and All options; other builds can use a start command and environment in the Build Library.";
+        HorizontalLayout { alignment: start; Btn { text: "Build Library"; small: true; clicked => { Ui.navigate("library", "builds"); } } }
+    }
+    if Ui.has-schema: Card {
+        Muted { text: Ui.schema-files; }
+        LineEdit {
+            text <=> Ui.build-query;
+            placeholder-text: "Search options";
+            edited(t) => { Ui.text-changed("build-query", t); }
+        }
+    }
+    if Ui.has-schema: Card {
+        inner-spacing: 6px;
+        OptList {
+            options: Ui.build-options;
+            set(k, v) => { Ui.set-opt(k, v); }
+            reset(k) => { Ui.reset-opt(k); }
+        }
+    }
+}
+
+export component VideoPage inherits VerticalLayout {
+    spacing: 16px;
+    if Ui.sub != "build": ProfileBanner { }
+    if Ui.sub == "frames": Frames { }
+    if Ui.sub == "display": Display { }
+    if Ui.sub == "all": AllOptions { }
+    if Ui.sub == "build": BuildOptions { }
+}
