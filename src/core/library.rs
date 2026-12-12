@@ -146,6 +146,30 @@ pub struct Install {
     pub profile: Option<std::collections::BTreeMap<String, String>>,
 }
 
+impl Install {
+    /// Folder name for this build's version inside its own cache folder, when
+    /// the id alone does not pin the version (local folders and git clones,
+    /// whose contents change in place). Release builds already carry the tag
+    /// in their id, so they get `None`.
+    pub fn version_key(&self) -> Option<String> {
+        let v = slug(&self.version);
+        if v.is_empty() || self.id.ends_with(&v) {
+            return None;
+        }
+        Some(format!("v-{}", v.chars().take(40).collect::<String>()))
+    }
+}
+
+/// The version a source checkout is at: its BUILD.txt tag, else the short
+/// commit it has checked out.
+pub fn checkout_version(dir: &Path) -> String {
+    crate::builds::build_info(dir)
+        .map(|b| b.tag)
+        .filter(|t| !t.is_empty())
+        .or_else(|| git_head(dir).map(|h| h.chars().take(12).collect()))
+        .unwrap_or_default()
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Library {
     pub sources: Vec<Source>,
@@ -287,7 +311,9 @@ impl Library {
             command: String::new(),
             env: String::new(),
             version,
-            isolation: Default::default(),
+            // Own shader and pipeline caches by default, so switching
+            // between builds keeps each one warm.
+            isolation: Isolation::Caches,
             profile: None,
         });
         Some(unique)
@@ -821,5 +847,27 @@ mod tests {
     #[test]
     fn a_catalog_entry_needs_a_repo() {
         assert_eq!(parse_repo("owner/repo").as_deref(), Some("owner/repo"));
+    }
+
+    #[test]
+    fn version_key_only_for_builds_that_change_in_place() {
+        let mk = |id: &str, version: &str| Install {
+            id: id.into(),
+            source: "larp".into(),
+            name: id.into(),
+            kind: InstallKind::Local,
+            path: PathBuf::new(),
+            layout: Layout::Larp,
+            added: 0,
+            command: String::new(),
+            env: String::new(),
+            version: version.into(),
+            isolation: Isolation::Caches,
+            profile: None,
+        };
+        assert_eq!(mk("larp-v1-2-0", "v1.2.0").version_key(), None, "release ids already name the version");
+        assert_eq!(mk("local-larp", "v1.2.0").version_key().as_deref(), Some("v-v1-2-0"));
+        assert_eq!(mk("larp-git", "0123456789ab").version_key().as_deref(), Some("v-0123456789ab"));
+        assert_eq!(mk("larp-git", "").version_key(), None);
     }
 }

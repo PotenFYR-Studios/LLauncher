@@ -14,6 +14,7 @@ pub mod icon;
 pub mod instance;
 pub mod kwin;
 pub mod launch;
+pub mod learn;
 pub mod library;
 pub mod platform;
 pub mod perf;

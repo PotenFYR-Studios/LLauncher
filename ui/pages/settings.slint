@@ -241,7 +241,7 @@ component Storage inherits VerticalLayout {
     Card {
         title: "Automatic cleanup";
         icon: Icon.broom;
-        subtitle: "Clears translated shaders and warmed pipelines of builds you have not played for a while (they rebuild on the next start), and keeps only the newest 3 library downloads. Saves and settings are never touched.";
+        subtitle: "Clears translated shaders and warmed pipelines of builds you have not played for a while (they rebuild on the next start), and keeps only the newest 3 library downloads. Smart cleanup keeps free space on the drive by clearing the caches least likely to be used again: removed builds and old versions first, then by how recently and often each build is played. The active build, saves and settings are never touched, and nothing runs while a game is playing.";
         HorizontalLayout {
             spacing: 10px;
             alignment: start;
@@ -253,6 +253,18 @@ component Storage inherits VerticalLayout {
                 selected(v) => { Ui.act("auto-clean", v); }
             }
             Btn { text: "Clean up now"; icon: Icon.broom; small: true; enabled: Ui.clean-index > 0; clicked => { Ui.act("auto-clean-now", ""); } }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Label { text: "Keep at least this much free"; }
+            ComboBox {
+                width: 190px;
+                model: Ui.min-free-choices;
+                current-index: Ui.min-free-index;
+                selected(v) => { Ui.act("min-free", v); }
+            }
+            Btn { text: "Free space now"; icon: Icon.broom; small: true; clicked => { Ui.act("smart-clean-now", ""); } }
         }
     }
     Card {

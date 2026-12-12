@@ -95,6 +95,9 @@ pub struct Prefs {
     /// Clear shader caches of builds not played for this many days (0 = never).
     pub auto_clean_days: u32,
     pub last_auto_clean: u64,
+    /// Smart cleanup keeps at least this many GB free on the cache drive by
+    /// clearing the caches least likely to be used again (0 = off).
+    pub min_free_gb: u32,
     /// When each build was last played (install id → unix seconds).
     pub last_played: std::collections::BTreeMap<String, u64>,
     /// Recent play sessions with frame-rate statistics, newest last.
@@ -170,6 +173,7 @@ impl Default for Prefs {
             per_build_profiles: false,
             auto_clean_days: 0,
             last_auto_clean: 0,
+            min_free_gb: 10,
             last_played: Default::default(),
             sessions: Vec::new(),
             notifications: true,
@@ -335,11 +339,33 @@ impl State {
         }
     }
 
+    /// Caches for one build: the common folder when it shares storage,
+    /// otherwise its own folder, split per version for builds whose id does
+    /// not already name the version (so an update or `git pull` never runs
+    /// on shaders and pipelines translated for different game files).
     pub fn build_cache_dir(&self, install: &crate::library::Install) -> PathBuf {
         match install.isolation {
             crate::library::Isolation::Shared => self.base_cache_dir(),
-            _ => self.base_cache_dir().join("builds").join(&install.id),
+            _ => {
+                let dir = self.base_cache_dir().join("builds").join(&install.id);
+                match install.version_key() {
+                    Some(v) => dir.join(v),
+                    None => dir,
+                }
+            }
         }
+    }
+
+    /// Moves caches written before per-version folders existed (flat in the
+    /// build's folder) into the folder of the version it is at now. Cheap
+    /// when there is nothing to move: a renames-only pass on one folder.
+    pub fn prepare_build_cache(&self, install: &crate::library::Install) {
+        if install.isolation == crate::library::Isolation::Shared {
+            return;
+        }
+        let Some(key) = install.version_key() else { return };
+        let root = self.base_cache_dir().join("builds").join(&install.id);
+        migrate_flat_cache(&root, &key);
     }
 
     /// A copy of this state as if `id` were the active build (for starting a
@@ -611,4 +637,48 @@ fn find_game_in(root: &Path, depth: usize) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// Moves every entry of `root` that is not a per-version folder (`v-*`) into
+/// `root/<key>`. Renames only, within one folder, so it is instant.
+pub fn migrate_flat_cache(root: &Path, key: &str) {
+    let Ok(entries) = std::fs::read_dir(root) else { return };
+    let legacy: Vec<_> = entries
+        .flatten()
+        .filter(|e| !e.file_name().to_string_lossy().starts_with("v-"))
+        .collect();
+    if legacy.is_empty() {
+        return;
+    }
+    let target = root.join(key);
+    if std::fs::create_dir_all(&target).is_err() {
+        return;
+    }
+    for e in legacy {
+        let to = target.join(e.file_name());
+        if !to.exists() {
+            let _ = std::fs::rename(e.path(), to);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn moves_flat_caches_into_the_version_folder_once() {
+        let root = std::env::temp_dir().join(format!("llauncher-mig-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("shaders")).unwrap();
+        std::fs::write(root.join("shaders/a.bin"), b"x").unwrap();
+        std::fs::create_dir_all(root.join("v-old/pipelines")).unwrap();
+        migrate_flat_cache(&root, "v-new");
+        assert!(root.join("v-new/shaders/a.bin").is_file());
+        assert!(!root.join("shaders").exists());
+        assert!(root.join("v-old/pipelines").is_dir(), "other versions stay put");
+        migrate_flat_cache(&root, "v-new"); // nothing left to move
+        assert!(root.join("v-new/shaders/a.bin").is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

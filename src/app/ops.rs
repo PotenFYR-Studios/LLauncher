@@ -172,6 +172,7 @@ impl App {
             return;
         }
         let Some(install) = self.install_by_id(id) else { return };
+        self.st.prepare_build_cache(&install);
         if self.is_running(id) {
             self.toast_tone(format!("{} is already running.", install.name), 2);
             return;
@@ -358,8 +359,8 @@ impl App {
                 self.toast_tone(format!("Benchmark of {name}: {avg:.0} fps average, {low:.0} in the slowest 5%."), 1);
             }
             let len = self.st.prefs.sessions.len();
-            if len > 60 {
-                self.st.prefs.sessions.drain(..len - 60);
+            if len > 200 {
+                self.st.prefs.sessions.drain(..len - 200);
             }
         }
         self.st.save_prefs();
@@ -516,19 +517,21 @@ impl App {
     }
 
     /// Clear shader caches of builds that were not played for the chosen
-    /// number of days, and old leftover downloads. Runs at most once a day.
+    /// number of days, caches of versions they have moved past, and old
+    /// leftover downloads. Runs at most once a day. The scan is cheap and
+    /// stays here; the deleting runs on a worker so the window never stalls.
     pub fn auto_clean(&mut self, force: bool) {
         let days = self.st.prefs.auto_clean_days;
         let now = util::now_secs();
-        if days == 0 || (!force && now.saturating_sub(self.st.prefs.last_auto_clean) < 86_400) {
+        if self.clean_rx.is_some() || days == 0 || (!force && now.saturating_sub(self.st.prefs.last_auto_clean) < 86_400) {
             return;
         }
         self.st.prefs.last_auto_clean = now;
+        self.st.save_prefs();
         let limit = days as u64 * 86_400;
         let running = self.running_ids();
         let installs = self.st.library.installs.clone();
-        let mut freed = 0u64;
-        let mut cleared = Vec::new();
+        let mut dirs: Vec<(PathBuf, String)> = Vec::new();
         let mut done_dirs: Vec<PathBuf> = Vec::new();
         for i in &installs {
             let cache = self.st.build_cache_dir(i);
@@ -540,48 +543,156 @@ impl App {
             let busy = users.iter().any(|u| running.contains(&u.id));
             let last = users.iter().map(|u| self.st.prefs.last_played.get(&u.id).copied().unwrap_or(u.added)).max().unwrap_or(0);
             done_dirs.push(cache.clone());
-            if busy || now.saturating_sub(last) < limit {
-                continue;
+            if !busy && now.saturating_sub(last) >= limit {
+                dirs.push((cache.clone(), i.name.clone()));
             }
-            for sub in ["shaders", "pipelines"] {
-                let p = cache.join(sub);
-                if p.exists()
-                    && let Ok(b) = cleanup::delete(&p) {
-                        freed += b;
-                    }
-            }
-            cleared.push(i.name.clone());
         }
-        // Library downloads kept by "keep downloads": only the newest 3.
+        // Old version folders of builds that update in place.
+        let builds = self.build_uses(now);
+        for c in cleanup::candidates(&self.st.base_cache_dir(), &builds, now) {
+            if c.label.contains("(old version") && c.score < 0.2 * (-(days as f64) / 14.0).exp() + 1e-9 && !dirs.iter().any(|d| d.0 == c.path) {
+                dirs.push((c.path, c.label));
+            }
+        }
         let dl = self.st.library_dir().join(".downloads");
-        if let Ok(entries) = std::fs::read_dir(&dl) {
-            let mut files: Vec<(u64, PathBuf)> = entries
-                .flatten()
-                .filter(|e| e.path().is_file())
-                .map(|e| {
-                    let t = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
-                    (t, e.path())
-                })
-                .collect();
-            files.sort_by(|a, b| b.0.cmp(&a.0));
-            for (_, p) in files.into_iter().skip(3) {
-                freed += std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
-                let _ = std::fs::remove_file(p);
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.clean_rx = Some(rx);
+        std::thread::spawn(move || {
+            let mut freed = 0u64;
+            let mut cleared = Vec::new();
+            for (dir, name) in dirs {
+                let mut b = 0;
+                for sub in ["shaders", "pipelines"] {
+                    let p = dir.join(sub);
+                    if p.exists()
+                        && let Ok(n) = cleanup::delete(&p)
+                    {
+                        b += n;
+                    }
+                }
+                if b > 0 {
+                    freed += b;
+                    cleared.push(name);
+                }
             }
+            // Library downloads kept by "keep downloads": only the newest 3.
+            if let Ok(entries) = std::fs::read_dir(&dl) {
+                let mut files: Vec<(u64, PathBuf)> = entries
+                    .flatten()
+                    .filter(|e| e.path().is_file())
+                    .map(|e| {
+                        let t = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+                        (t, e.path())
+                    })
+                    .collect();
+                files.sort_by_key(|f| std::cmp::Reverse(f.0));
+                for (_, p) in files.into_iter().skip(3) {
+                    freed += std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+                    let _ = std::fs::remove_file(p);
+                }
+            }
+            let _ = tx.send((freed, cleared, super::CleanKind::Daily { forced: force }));
+        });
+    }
+
+    /// How each build has been used, for smart cleanup's ranking.
+    pub fn build_uses(&self, now: u64) -> Vec<cleanup::BuildUse> {
+        let running = self.running_ids();
+        let month = now.saturating_sub(30 * 86_400);
+        self.st
+            .library
+            .installs
+            .iter()
+            .map(|i| cleanup::BuildUse {
+                id: i.id.clone(),
+                name: i.name.clone(),
+                cache: self.st.build_cache_dir(i),
+                last: self.st.prefs.last_played.get(&i.id).copied().unwrap_or(i.added),
+                plays30: self.st.prefs.sessions.iter().filter(|s| s.build_id == i.id && s.at >= month).count() as u32,
+                protected: running.contains(&i.id) || self.st.library.active.as_deref() == Some(i.id.as_str()),
+            })
+            .collect()
+    }
+
+    /// Keep the minimum free space on the cache drive: when it runs low,
+    /// clear the rebuildable caches least likely to be used again (removed
+    /// builds, old versions, then builds by recency and frequency of play)
+    /// until enough is free. Never the active or a running build, never
+    /// saves, settings or prefixes.
+    pub fn smart_clean(&mut self, force: bool) {
+        self.smart_clean_at = Some(std::time::Instant::now());
+        if self.clean_rx.is_some() {
+            return;
         }
-        self.st.save_prefs();
+        let base = self.st.base_cache_dir();
+        let want = self.st.prefs.min_free_gb.max(if force { 1 } else { 0 }) as u64 * 1024 * 1024 * 1024;
+        let free = crate::core::disk::free_space(&base).unwrap_or(u64::MAX);
+        if want == 0 || (!force && free >= want) {
+            return;
+        }
+        let now = util::now_secs();
+        let cands = cleanup::candidates(&base, &self.build_uses(now), now);
+        if cands.is_empty() {
+            if force {
+                self.toast_tone("No unused build caches to clear; the active build's caches are kept.", 5);
+            }
+            return;
+        }
+        // Forced from the button: clear everything not needed soon (below the
+        // reuse line); automatic: only as much as the minimum needs.
+        let (cands, need) = if force {
+            (cands.into_iter().filter(|c| c.score < 0.35).collect::<Vec<_>>(), u64::MAX)
+        } else {
+            (cands, want.saturating_sub(free))
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.clean_rx = Some(rx);
+        std::thread::spawn(move || {
+            let (freed, cleaned) = cleanup::free_space(&cands, need);
+            let _ = tx.send((freed, cleaned, super::CleanKind::Smart { forced: force }));
+        });
+    }
+
+    /// A cleanup worker finished.
+    pub fn poll_clean(&mut self) {
+        let Some(rx) = &self.clean_rx else { return };
+        let (freed, cleaned, kind) = match rx.try_recv() {
+            Ok(r) => r,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => (0, Vec::new(), super::CleanKind::Daily { forced: false }),
+        };
+        self.clean_rx = None;
         self.sizes.invalidate();
-        if freed > 0 {
-            self.toast_tone(
-                format!(
-                    "Automatic cleanup freed {}{}.",
-                    util::human_bytes(freed),
-                    if cleared.is_empty() { String::new() } else { format!(" (shader caches of {} unplayed for {days}+ days)", cleared.join(", ")) }
-                ),
-                5,
-            );
-        } else if force {
-            self.toast_tone("Nothing to clean up right now.", 5);
+        let list = |v: &[String]| {
+            let mut t = v.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
+            if v.len() > 3 {
+                t.push_str(&format!(" and {} more", v.len() - 3));
+            }
+            t
+        };
+        match kind {
+            super::CleanKind::Daily { forced } => {
+                let days = self.st.prefs.auto_clean_days;
+                if freed > 0 {
+                    self.toast_tone(
+                        format!(
+                            "Automatic cleanup freed {}{}.",
+                            util::human_bytes(freed),
+                            if cleaned.is_empty() { String::new() } else { format!(" (shader caches of {} unplayed for {days}+ days)", list(&cleaned)) }
+                        ),
+                        5,
+                    );
+                } else if forced {
+                    self.toast_tone("Nothing to clean up right now.", 5);
+                }
+            }
+            super::CleanKind::Smart { forced } => {
+                if freed > 0 {
+                    self.toast_tone(format!("Smart cleanup freed {} from caches unlikely to be used soon: {}.", util::human_bytes(freed), list(&cleaned)), 5);
+                } else if forced {
+                    self.toast_tone("Nothing to free: every build cache is in regular use.", 5);
+                }
+            }
         }
     }
 
@@ -912,6 +1023,9 @@ impl App {
         if self.game.is_some() {
             return;
         }
+        if let Some(install) = self.st.library.active_install() {
+            self.st.prepare_build_cache(install);
+        }
         if let Some(install) = self.st.library.active_install().filter(|i| i.layout == Layout::Larp && i.command.trim().is_empty()).cloned()
             && !self.ensure_linux_scripts(&install.path) {
                 return;
@@ -1205,6 +1319,11 @@ impl App {
         let has = |k: &str| self.catalog.get(k).is_some();
         let resolutions = self.catalog.get("resolution").map(|o| o.values.clone()).unwrap_or_default();
         let dlss = self.component("dlss");
+        // Fitting is closed form on a few hundred sessions at most: cheaper
+        // than caching it.
+        let score = smart::render_gpu(&self.hw, &self.st.prefs.render_gpu).map(|g| g.score).unwrap_or(40.0) as f64;
+        let learned = crate::core::learn::Learned::from_sessions(&self.st.prefs.sessions, score, util::now_secs());
+        let build_id = self.st.library.active.clone();
         smart::plan(&smart::Inputs {
             hw: &self.hw,
             os: self.st.os,
@@ -1216,6 +1335,8 @@ impl App {
             has_ditto: self.has_component("dittosr"),
             resolutions,
             has_setting: &has,
+            learned: learned.as_ref(),
+            build_id: build_id.as_deref(),
         })
     }
 
@@ -1530,7 +1651,7 @@ impl App {
             }
         }
         let now = util::now_secs();
-        if self.st.prefs.portwatch_auto && self.portwatch_rx.is_none() && now >= self.portwatch_next && now >= self.portwatch_cooldown {
+        if self.st.prefs.portwatch_auto && !self.gaming() && self.portwatch_rx.is_none() && now >= self.portwatch_next && now >= self.portwatch_cooldown {
             self.refresh_portwatch();
         }
     }

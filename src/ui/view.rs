@@ -55,7 +55,9 @@ fn path_text(p: &std::path::Path) -> String {
 pub fn sync(window: &MainWindow, b: &mut Bridge) {
     chrome(window, b);
     let here = format!("{}/{}", b.app.page, b.app.sub);
-    let stale = b.built_at.map(|t| t.elapsed().as_secs_f32() > 2.0).unwrap_or(true);
+    // Pages refresh every 2 s while something changes, every 5 s when idle.
+    let every = if b.app.lively() { 2.0 } else { 5.0 };
+    let stale = b.built_at.map(|t| t.elapsed().as_secs_f32() > every).unwrap_or(true);
     if b.dirty || stale || here != b.built_where {
         b.dirty = false;
         b.built_at = Some(Instant::now());
@@ -614,7 +616,10 @@ fn smart_page(ui: &Ui, b: &mut Bridge) {
             stat("Output", &plan.output, TEXT, format!("renders {}", plan.render)),
             stat("Upscaler", format!("{} {}", plan.upscaler, plan.scale), CYAN, ""),
             stat("Frames", format!("{} × {}", plan.cap, plan.multiplier), VIOLET, format!("{} {}", plan.generator, if plan.multiplier > 1 { "generator" } else { "" })),
-            stat("Shown", format!("~{:.0} fps", plan.shown_fps), GOOD, format!("base ~{:.0} fps", plan.base_fps)),
+            stat("Shown", format!("~{:.0} fps", plan.shown_fps), GOOD, match plan.base_range {
+                Some((lo, hi)) => format!("base {lo:.0}-{hi:.0} fps (learned)"),
+                None => format!("base ~{:.0} fps", plan.base_fps),
+            }),
         ],
     ));
     let load = if plan.budget_mpx > 0.0 { plan.generated_mpx / plan.budget_mpx } else { 0.0 };
@@ -624,7 +629,10 @@ fn smart_page(ui: &Ui, b: &mut Bridge) {
     ui.set_refresh_used(used.clamp(0.0, 1.0) as f32);
     ui.set_refresh_text(s(format!("{:.0} of {:.0} Hz", plan.shown_fps.min(plan.refresh.max(1.0)), plan.refresh)));
     ui.set_display_note(s(&plan.display));
-    let notes: Vec<String> = plan.notes.clone();
+    let mut notes: Vec<String> = plan.notes.clone();
+    if let Some(hint) = &plan.bench_hint {
+        notes.push(hint.clone());
+    }
     ui.set_smart_notes(lists.strings("smart-notes", &notes));
     let mut last_group = "";
     let mut pending = 0;
@@ -1841,6 +1849,10 @@ fn settings(ui: &Ui, b: &mut Bridge) {
             let days = [0u32, 14, 30, 60, 90];
             ui.set_clean_choices(lists.strings("clean-choices", &choices.iter().map(|c| c.to_string()).collect::<Vec<_>>()));
             ui.set_clean_index(days.iter().position(|d| *d == app.st.prefs.auto_clean_days).unwrap_or(0) as i32);
+            let keep = ["Off", "5 GB", "10 GB", "20 GB", "50 GB"];
+            let gbs = [0u32, 5, 10, 20, 50];
+            ui.set_min_free_choices(lists.strings("min-free-choices", &keep.iter().map(|c| c.to_string()).collect::<Vec<_>>()));
+            ui.set_min_free_index(gbs.iter().position(|g| *g == app.st.prefs.min_free_gb).unwrap_or(2) as i32);
             ui.set_storage(lists.list("storage", rows));
             ui.set_shader_caches(lists.list("shader-caches", shader));
             let mut brows = Vec::new();

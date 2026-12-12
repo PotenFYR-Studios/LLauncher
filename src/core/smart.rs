@@ -378,6 +378,13 @@ pub struct Plan {
     pub recs: Vec<Rec>,
     pub notes: Vec<String>,
     pub candidates_tried: usize,
+    /// Likely base-rate range from this PC's own sessions (None = table estimate only).
+    pub base_range: Option<(f64, f64)>,
+    /// Sessions the estimate learned from.
+    pub learned_sessions: usize,
+    /// A setup worth one benchmark run, because the model is least sure of it
+    /// among the setups that would be nearly as good.
+    pub bench_hint: Option<String>,
 }
 
 pub struct Inputs<'a> {
@@ -392,6 +399,10 @@ pub struct Inputs<'a> {
     /// Resolutions the installed layer accepts (from settings.ini), if known.
     pub resolutions: Vec<String>,
     pub has_setting: &'a dyn Fn(&str) -> bool,
+    /// What this PC's past sessions taught (fps model and measured setups).
+    pub learned: Option<&'a crate::core::learn::Learned>,
+    /// The build being tuned, for its own speed offset.
+    pub build_id: Option<&'a str>,
 }
 
 const SCALES: &[(&str, f64)] = &[
@@ -466,6 +477,9 @@ pub fn plan(input: &Inputs) -> Plan {
     }
 
     let mut best: Option<(f64, String, f64, f64, &str, f64, u32, u32, f64)> = None;
+    let mut best_range: Option<(f64, f64)> = None;
+    // (value, label, model uncertainty) of every allowed candidate, for the benchmark hint.
+    let mut scored: Vec<(f64, String, f64)> = Vec::new();
     let mut tried = 0;
     for (res, w, h) in &outputs {
         let aspect_penalty = ((w / h) - display_aspect).abs() * 4.0;
@@ -475,7 +489,29 @@ pub fn plan(input: &Inputs) -> Plan {
                 continue;
             }
             let (rw, rh) = render_size(*w, *h, if upscaler == "off" { 2.0 / 3.0 } else { *scale });
-            let base = (throughput / (rw * rh)).min(240.0);
+            let table_base = (throughput / (rw * rh)).min(240.0);
+            // Learned estimate: the conservative end of the model's range,
+            // pulled toward real measurements of this exact setup.
+            let mut range = None;
+            let mut uncertainty = 0.0;
+            let base = match input.learned {
+                Some(l) => {
+                    let mpx = rw * rh / 1e6;
+                    let p = l.model.predict(mpx, 1, input.build_id);
+                    uncertainty = l.model.uncertainty(mpx, 1);
+                    let mut b = p.safe;
+                    let mut r = (p.safe, p.high);
+                    if let Some((fps, n)) = l.measured_base(res, upscaler, scale_name, input.build_id) {
+                        let n = n as f64;
+                        b = (n * fps + 2.0 * p.safe) / (n + 2.0);
+                        r = (r.0.min(fps * 0.95), r.1.max(fps * 1.05));
+                        uncertainty *= 2.0 / (n + 2.0);
+                    }
+                    range = Some((r.0.min(240.0), r.1.min(240.0)));
+                    b.min(240.0)
+                }
+                None => table_base,
+            };
             for &cap in CAPS {
                 if (cap as f64) > base * 1.12 {
                     continue; // the card would not hold this cap
@@ -511,8 +547,12 @@ pub fn plan(input: &Inputs) -> Plan {
                         - 0.25 * gen_load
                         - aspect_penalty
                         - if mult > 4 { 0.08 * (mult - 4) as f64 } else { 0.0 };
+                    if input.learned.is_some() {
+                        scored.push((value, format!("{res} at {scale_name}, cap {cap}, {mult}x"), uncertainty));
+                    }
                     if best.as_ref().map(|b| value > b.0).unwrap_or(true) {
                         best = Some((value, res.clone(), rw, rh, scale_name, base, cap, mult, generated));
+                        best_range = range;
                     }
                 }
             }
@@ -672,6 +712,30 @@ pub fn plan(input: &Inputs) -> Plan {
     setting("System", "Transfer queues", "transfer_queues_enabled", "on", "Streams textures without stalling the graphics queue.".into());
 
     let mut notes = Vec::new();
+    let learned_sessions = input.learned.map(|l| l.model.sessions).unwrap_or(0);
+    let mut bench_hint = None;
+    if let Some(l) = input.learned {
+        let mpx = rw * rh / 1e6;
+        let table = throughput / (rw * rh);
+        let learned = l.model.predict(mpx, 1, input.build_id).fps;
+        notes.push(format!(
+            "Learned from {learned_sessions} session{} on this PC: it runs this setup at about {:.0}% of the model-table estimate.",
+            if learned_sessions == 1 { "" } else { "s" },
+            100.0 * learned / table.max(1.0)
+        ));
+        // Active learning: among setups within 4% of the best, the one the
+        // model knows least about is the most useful one to benchmark.
+        let top = scored.iter().map(|c| c.0).fold(f64::MIN, f64::max);
+        if let Some(c) = scored
+            .iter()
+            .filter(|c| c.0 >= top - 0.04 * top.abs().max(1.0) && c.2 > 0.12)
+            .max_by(|a, b| a.2.total_cmp(&b.2))
+        {
+            bench_hint = Some(format!("Benchmark {} once: the estimate there is the least certain, and it is nearly as good as the pick.", c.1));
+        }
+    } else {
+        notes.push("Estimates come from the GPU model table. Play or benchmark a few sessions and Smart Tune learns this PC's real frame rate.".into());
+    }
     if input.hw.ram_gb > 0.0 && input.hw.ram_gb < 15.5 {
         notes.push(format!("{:.0} GB of RAM: close other programs; the layer limits its own workers on 16 GB systems.", input.hw.ram_gb));
     }
@@ -705,6 +769,9 @@ pub fn plan(input: &Inputs) -> Plan {
         recs,
         notes,
         candidates_tried: tried,
+        base_range: best_range,
+        learned_sessions,
+        bench_hint,
     }
 }
 
@@ -764,6 +831,8 @@ mod tests {
             has_ditto: false,
             resolutions: vec![],
             has_setting: &has,
+            learned: None,
+            build_id: None,
         });
         assert_eq!(p.output, "2560x1440");
         assert_eq!(p.upscaler, "fsr");
@@ -791,8 +860,65 @@ mod tests {
             has_ditto: false,
             resolutions: vec![],
             has_setting: &has,
+            learned: None,
+            build_id: None,
         });
         assert_eq!(p.upscaler, "dlss");
         assert!(p.shown_fps <= 61.2);
+    }
+
+    #[test]
+    fn learned_history_on_a_slow_machine_lowers_the_plan() {
+        let hw = Hardware {
+            gpus: vec![gpu("AMD Radeon RX 9070 XT (RADV GFX1201)", "amd", 16304, true)],
+            displays: vec![Display { name: "DP-1".into(), width: 2560, height: 1440, refresh_hz: 300.0, primary: true }],
+            ..Default::default()
+        };
+        let has = |_: &str| true;
+        let inputs = |learned| Inputs {
+            hw: &hw,
+            os: Os::Linux,
+            goal: Goal::Balanced,
+            pinned_gpu: "",
+            has_dlss: false,
+            has_dlssg: false,
+            has_fsr: true,
+            has_ditto: false,
+            resolutions: vec![],
+            has_setting: &has,
+            learned,
+            build_id: Some("b"),
+        };
+        let table = plan(&inputs(None));
+        assert!(table.base_range.is_none() && table.learned_sessions == 0);
+        // This PC measures at half the table estimate, several times.
+        let now = 1_800_000_000;
+        let mut sessions = Vec::new();
+        for (k, scale) in ["ultra quality", "quality", "balanced", "performance"].iter().enumerate() {
+            let settings = format!("2560x1440 · fsr {scale} · off off · cap 240");
+            let c = crate::core::learn::parse_settings(&settings).unwrap();
+            let fps = 0.5 * 140.0 / c.render_mpx().unwrap();
+            for j in 0..3 {
+                sessions.push(crate::core::perf::Session {
+                    build_id: "b".into(),
+                    at: now - (k * 3 + j) as u64 * 3600,
+                    secs: 900,
+                    avg: fps as f32,
+                    low: fps as f32 * 0.8,
+                    samples: 100,
+                    settings: settings.clone(),
+                    exit: "ok".into(),
+                    ..Default::default()
+                });
+            }
+        }
+        let l = crate::core::learn::Learned::from_sessions(&sessions, 100.0, now).unwrap();
+        let p = plan(&inputs(Some(&l)));
+        assert_eq!(p.learned_sessions, 12);
+        let (lo, hi) = p.base_range.unwrap();
+        assert!(lo <= p.base_fps + 1.0 && hi >= lo);
+        // Half the speed: the planner renders fewer pixels than the table plan.
+        let px = |r: &str| crate::core::presets::resolution_dims(r).0 * crate::core::presets::resolution_dims(r).1;
+        assert!(px(&p.render) < px(&table.render), "{} vs {}", p.render, table.render);
     }
 }

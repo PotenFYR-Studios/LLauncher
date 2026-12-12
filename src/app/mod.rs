@@ -78,7 +78,9 @@ pub struct SideGame {
 
 pub struct GameSession {
     pub runner: Runner,
-    pub rx: Receiver<String>,
+    /// Output lines with the moment they arrived, so frame statistics do not
+    /// depend on how often the UI loop reads them.
+    pub rx: Receiver<(Instant, String)>,
     pub status: Option<String>,
     /// (seconds since start, fps) from larp's frame reports.
     pub fps: Vec<(f32, f32)>,
@@ -108,11 +110,11 @@ impl GameSession {
         let mut runner = Runner::spawn(command).map_err(|e| format!("could not start: {e}"))?;
 
         let (tx, rx) = channel();
-        let pipe = |reader: Box<dyn std::io::Read + Send>, tx: std::sync::mpsc::Sender<String>, waker: Waker| {
+        let pipe = |reader: Box<dyn std::io::Read + Send>, tx: std::sync::mpsc::Sender<(Instant, String)>, waker: Waker| {
             std::thread::spawn(move || {
                 use std::io::BufRead;
                 for line in std::io::BufReader::new(reader).lines().map_while(Result::ok) {
-                    if tx.send(procs::strip_ansi(&line)).is_err() {
+                    if tx.send((Instant::now(), procs::strip_ansi(&line))).is_err() {
                         break;
                     }
                     waker();
@@ -129,9 +131,9 @@ impl GameSession {
     }
 
     pub fn poll(&mut self, log: &mut Vec<String>) -> bool {
-        while let Ok(line) = self.rx.try_recv() {
+        while let Ok((at, line)) = self.rx.try_recv() {
             if let Some(f) = crate::core::perf::parse_fps(&line) {
-                self.fps.push((self.runner.started.elapsed().as_secs_f32(), f));
+                self.fps.push((at.saturating_duration_since(self.runner.started).as_secs_f32(), f));
             }
             self.tail.push_back(line.clone());
             if self.tail.len() > 200 {
@@ -251,6 +253,15 @@ pub struct Confirm {
 }
 
 /// Follow-up work for when the current background task finishes.
+/// Which cleanup a worker ran.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CleanKind {
+    /// The daily cleanup of builds unplayed for N days.
+    Daily { forced: bool },
+    /// Smart cleanup to keep the minimum free space.
+    Smart { forced: bool },
+}
+
 #[derive(Clone)]
 pub enum AfterTask {
     RegisterInstall(library::Install),
@@ -409,6 +420,12 @@ pub struct App {
     pub portwatch_error: Option<String>,
     pub portwatch_next: u64,
     pub portwatch_cooldown: u64,
+    /// A cache cleanup running on a worker: (bytes freed, what was cleaned, kind).
+    pub clean_rx: Option<std::sync::mpsc::Receiver<(u64, Vec<String>, CleanKind)>>,
+    /// When smart cleanup last checked the free space.
+    pub smart_clean_at: Option<Instant>,
+    /// The window is hidden or minimized: background work slows down.
+    pub window_hidden: bool,
     pub portwatch_query: String,
     pub portwatch_gpu: String,
     pub portwatch_tier: String,
@@ -581,6 +598,9 @@ impl App {
             portwatch_error: None,
             portwatch_next,
             portwatch_cooldown: 0,
+            clean_rx: None,
+            smart_clean_at: None,
+            window_hidden: false,
             portwatch_query: String::new(),
             portwatch_gpu: "all".into(),
             portwatch_tier: "all".into(),
@@ -684,6 +704,9 @@ impl App {
         if changed {
             self.st.save_library();
         }
+        for install in &self.st.library.installs {
+            self.st.prepare_build_cache(install);
+        }
     }
 
     /// Re-read what the active build supports (worker thread).
@@ -760,7 +783,8 @@ impl App {
     }
 
     pub fn refresh_facts(&mut self, force: bool) {
-        let stale = self.facts.at.map(|t| t.elapsed().as_secs_f32() > 3.0).unwrap_or(true);
+        let every = if self.background() { 30.0 } else { 3.0 };
+        let stale = self.facts.at.map(|t| t.elapsed().as_secs_f32() > every).unwrap_or(true);
         if !force && !stale {
             return;
         }
@@ -775,7 +799,8 @@ impl App {
 
     /// Re-read the save locations, backups and counts. Cheap: no folder walk.
     pub fn refresh_saves(&mut self, force: bool) {
-        let stale = self.saves_at.map(|t| t.elapsed().as_secs_f32() > 3.0).unwrap_or(true);
+        let every = if self.background() { 30.0 } else { 3.0 };
+        let stale = self.saves_at.map(|t| t.elapsed().as_secs_f32() > every).unwrap_or(true);
         if !force && !stale {
             return;
         }
@@ -957,6 +982,23 @@ impl App {
         self.task.as_ref().map(|t| !t.done).unwrap_or(false)
     }
 
+    /// A game started from the launcher is running: network checks, disk
+    /// scans and cleanups wait, so they never compete with the game.
+    pub fn gaming(&self) -> bool {
+        self.game.is_some() || !self.side_games.is_empty()
+    }
+
+    /// Nobody is looking at the launcher, or a game has the machine.
+    pub fn background(&self) -> bool {
+        self.window_hidden || self.gaming()
+    }
+
+    /// Something visible is changing (a task, a game, a download), so the
+    /// page refreshes more often.
+    pub fn lively(&self) -> bool {
+        self.task_running() || self.gaming() || self.clean_rx.is_some() || !self.source_rx.is_empty()
+    }
+
     /// Start background work unless something else is already running.
     pub fn spawn_task(&mut self, task: Task, after: Option<AfterTask>) -> bool {
         if self.task_running() {
@@ -980,7 +1022,8 @@ impl App {
 
     /// Everything that happens in the background, checked a few times a second.
     pub fn poll(&mut self) {
-        if self.reload_at.map(|t| t.elapsed().as_secs_f32() >= 1.0).unwrap_or(true) {
+        let reload_every = if self.background() { 5.0 } else { 1.0 };
+        if self.reload_at.map(|t| t.elapsed().as_secs_f32() >= reload_every).unwrap_or(true) {
             self.reload_at = Some(Instant::now());
             self.reload_files_if_changed();
         }
@@ -1055,6 +1098,7 @@ impl App {
                 Err(_) => {}
             }
         }
+        self.poll_clean();
         self.poll_portwatch();
         // Background housekeeping: library update checks every 6 hours and
         // the (opt-in) daily cache cleanup.
@@ -1063,14 +1107,20 @@ impl App {
         }
         if self.st.prefs.auto_check_updates
             && !self.task_running()
+            && !self.gaming()
             && self.github_backoff.is_none()
             && self.library_checked.map(|t| t.elapsed().as_secs() > 6 * 3600).unwrap_or(true)
         {
             self.check_library_updates();
         }
         self.housekeeping();
-        if self.st.prefs.auto_clean_days > 0 && !self.task_running() {
-            self.auto_clean(false);
+        if !self.task_running() && !self.gaming() && self.clean_rx.is_none() {
+            if self.st.prefs.auto_clean_days > 0 {
+                self.auto_clean(false);
+            }
+            if self.clean_rx.is_none() && self.st.prefs.min_free_gb > 0 && self.smart_clean_at.map(|t| t.elapsed().as_secs() >= 600).unwrap_or(true) {
+                self.smart_clean(false);
+            }
         }
         let mut finished = Vec::new();
         for (i, (id, rx)) in self.source_rx.iter().enumerate() {
@@ -1226,8 +1276,41 @@ impl App {
                 if ok && install.path.exists() {
                     install.layout = library::detect_layout(&install.path);
                     if install.version.is_empty() {
-                        install.version = builds::build_info(&install.path).map(|b| b.tag).unwrap_or_default();
+                        install.version = match install.kind {
+                            library::InstallKind::Clone { .. } => library::checkout_version(&install.path),
+                            _ => builds::build_info(&install.path).map(|b| b.tag).unwrap_or_default(),
+                        };
                     }
+                    // New builds get their own caches; an update of a source
+                    // keeps the storage mode and profile of the version it
+                    // replaces, so separate saves and settings carry on.
+                    let previous = self
+                        .st
+                        .library
+                        .installs
+                        .iter()
+                        .filter(|i| i.id != install.id && !install.source.is_empty() && i.source == install.source)
+                        .max_by_key(|i| i.added)
+                        .cloned();
+                    let same = self.install_by_id(&install.id);
+                    if let Some(old) = same {
+                        // Reinstalling the same build keeps what it had.
+                        install.isolation = old.isolation;
+                        if install.profile.is_none() {
+                            install.profile = old.profile;
+                        }
+                    } else if install.isolation == library::Isolation::Shared {
+                        install.isolation = library::Isolation::Caches;
+                    }
+                    if let Some(prev) = previous.filter(|_| self.install_by_id(&install.id).is_none()) {
+                        if prev.isolation == library::Isolation::Separate {
+                            install.isolation = library::Isolation::Separate;
+                        }
+                        if install.profile.is_none() {
+                            install.profile = prev.profile.clone();
+                        }
+                    }
+                    self.st.prepare_build_cache(&install);
                     self.st.library.installs.retain(|i| i.id != install.id);
                     let id = install.id.clone();
                     let runnable = install.layout.runnable();
@@ -1255,6 +1338,15 @@ impl App {
             AfterTask::RefreshInstall(id) => {
                 if let Some(i) = self.st.library.installs.iter_mut().find(|i| i.id == id) {
                     i.layout = library::detect_layout(&i.path);
+                    if matches!(i.kind, library::InstallKind::Clone { .. }) {
+                        let v = library::checkout_version(&i.path);
+                        if !v.is_empty() {
+                            i.version = v;
+                        }
+                    }
+                }
+                if let Some(i) = self.install_by_id(&id) {
+                    self.st.prepare_build_cache(&i);
                 }
                 self.st.save_library();
                 self.git_summaries.clear();

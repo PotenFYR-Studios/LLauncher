@@ -418,6 +418,22 @@ pub fn act(app: &mut App, window: &MainWindow, action: &str, arg: &str) {
             }
         }
         "auto-clean-now" => app.auto_clean(true),
+        "min-free" => {
+            let gb = arg.trim_end_matches(" GB").parse::<u32>().unwrap_or(0);
+            app.st.prefs.min_free_gb = gb;
+            app.st.save_prefs();
+            app.smart_clean_at = None; // check now
+            if gb > 0 {
+                app.toast_tone(format!("Smart cleanup keeps at least {gb} GB free on the cache drive."), 5);
+            }
+        }
+        "smart-clean-now" => {
+            if app.gaming() {
+                app.toast_tone("Cleanup waits until the game is closed.", 2);
+            } else {
+                app.smart_clean(true);
+            }
+        }
         "stop-side" => app.stop_side(arg),
         "clear-build-shaders" => app.ask_clear_build_caches(arg, true),
         "clear-build-caches" => app.ask_clear_build_caches(arg, false),

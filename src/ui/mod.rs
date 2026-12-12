@@ -2,8 +2,12 @@
 //!
 //! A timer polls the controller a few times a second. Chrome (status bar,
 //! log, toast, dialogs) is refreshed every tick; the page itself is rebuilt
-//! after an action and every two seconds, and lists are diffed row by row so
+//! after an action and every few seconds, and lists are diffed row by row so
 //! open combo boxes and text fields are not disturbed.
+//!
+//! While the window is hidden or minimized the timer slows to once a second
+//! and nothing is drawn or rebuilt, so the launcher costs next to nothing
+//! while a game runs.
 
 mod actions;
 mod view;
@@ -70,6 +74,10 @@ pub struct Bridge {
     pub log_key: String,
 }
 
+/// Timer period while the window is on screen, and while it is hidden.
+const FAST_TICK: u64 = 120;
+const SLOW_TICK: u64 = 1000;
+
 pub fn run(autostart: bool, snapshot: Option<std::path::PathBuf>) -> Result<(), String> {
     let _ = slint::set_xdg_app_id("llauncher");
     let window = MainWindow::new().map_err(|e| format!("could not open the window: {e}"))?;
@@ -97,15 +105,31 @@ pub fn run(autostart: bool, snapshot: Option<std::path::PathBuf>) -> Result<(), 
     actions::connect(&window, &bridge);
     view::sync(&window, &mut bridge.borrow_mut());
 
-    let timer = slint::Timer::default();
+    let timer = Rc::new(slint::Timer::default());
     {
         let weak = window.as_weak();
         let bridge = bridge.clone();
-        timer.start(slint::TimerMode::Repeated, Duration::from_millis(120), move || {
+        let timer_ref = Rc::downgrade(&timer);
+        let mut interval = Duration::from_millis(FAST_TICK);
+        timer.start(slint::TimerMode::Repeated, interval, move || {
             let Some(window) = weak.upgrade() else { return };
             let Ok(mut b) = bridge.try_borrow_mut() else { return };
+            let hidden = !window.window().is_visible() || window.window().is_minimized();
+            if b.app.window_hidden && !hidden {
+                b.dirty = true; // back on screen: rebuild what changed meanwhile
+            }
+            b.app.window_hidden = hidden;
             b.app.poll();
-            view::sync(&window, &mut b);
+            if !hidden {
+                view::sync(&window, &mut b);
+            }
+            let want = Duration::from_millis(if hidden { SLOW_TICK } else { FAST_TICK });
+            if want != interval
+                && let Some(t) = timer_ref.upgrade()
+            {
+                interval = want;
+                t.set_interval(want);
+            }
             let cmds: Vec<WindowCmd> = std::mem::take(&mut b.app.window_cmds);
             drop(b);
             for cmd in cmds {
