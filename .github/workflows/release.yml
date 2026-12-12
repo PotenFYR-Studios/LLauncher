@@ -104,7 +104,7 @@ jobs:
           Copy-Item README.md, LICENSE, COMMONS-CLAUSE, NOTICE.md $env:PKG
           Compress-Archive -Path $env:PKG -DestinationPath "$env:PKG.zip"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.platform }}
           path: |
