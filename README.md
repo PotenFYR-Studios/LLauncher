@@ -8,8 +8,11 @@
 [![GitHub](https://img.shields.io/badge/GitHub-PotenFYR--Studios-181717?style=for-the-badge&logo=github&logoColor=white&labelColor=1c1e26)](https://github.com/PotenFYR-Studios/LLauncher)
 [![Discord](https://img.shields.io/badge/Discord-Join%20us-5865F2?style=for-the-badge&logo=discord&logoColor=white&labelColor=1c1e26)](https://discord.com/invite/zUaN2FPBec)
 [![Website](https://img.shields.io/badge/Website-potenfyr.in-8b5cf6?style=for-the-badge&logo=googlechrome&logoColor=white&labelColor=1c1e26)](https://potenfyr.in)
+[![Releases](https://img.shields.io/github/v/release/PotenFYR-Studios/LLauncher?style=for-the-badge&logo=github&logoColor=white&labelColor=1c1e26&color=ff4f8b)](https://github.com/PotenFYR-Studios/LLauncher/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/PotenFYR-Studios/LLauncher/total?style=for-the-badge&logo=github&logoColor=white&labelColor=1c1e26&color=5b8def)](https://github.com/PotenFYR-Studios/LLauncher/releases)
 [![View](https://komarev.com/ghpvc/?username=PotenFYR-Studios-LLauncher&color=ff4f8b&style=for-the-badge&label=VIEW&labelColor=1c1e26)](https://github.com/PotenFYR-Studios/LLauncher)
 
+[![Release build](https://img.shields.io/github/actions/workflow/status/PotenFYR-Studios/LLauncher/release.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=release&color=2ea043&labelColor=1c1e26)](https://github.com/PotenFYR-Studios/LLauncher/actions/workflows/release.yml)
 [![Platforms](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20Windows%20%C2%B7%20x86__64%2FARM64-9b5cf6?style=flat-square&labelColor=1c1e26)](#-install)
 [![Rust + Slint](https://img.shields.io/badge/Rust%20%2B%20Slint-2024%20edition%20%C2%B7%20Slint%201.19-dea584?style=flat-square&logo=rust&logoColor=white&labelColor=1c1e26)](https://www.rust-lang.org)
 [![license](https://img.shields.io/badge/License-Apache--2.0%20%2B%20Commons%20Clause-ff4f8b.svg?style=flat-square&labelColor=1c1e26)](LICENSE)
