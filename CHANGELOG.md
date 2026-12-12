@@ -7,7 +7,53 @@ Conventional Commits by `.github/scripts/changelog.sh`.
 
 ## [Unreleased]
 
+## [0.1.1]
+
+### Added
+
+- **Per-version caches.** Builds with their own caches now get one cache
+  folder per version when their id does not already name it (local folders
+  and git clones, which change in place): `<cache>/builds/<id>/v-<version>`.
+  An update or `git pull` no longer runs on shaders and pipelines made for
+  other game files. Caches from 0.1.0 move into the right folder on their own.
+- **Smart Tune learns this PC.** A Bayesian log-linear model of base frame
+  rate against render size and generation multiplier, with the model table
+  as its prior, a per-build speed offset (empirical-Bayes shrinkage), a
+  30-day recency half-life and double weight for benchmarks. Crashed, short
+  and cap-bound sessions are left out. Plans use the cautious end of the
+  predicted range, prefer measured setups, and the Shown tile gives the
+  likely base range.
+- **Benchmark suggestion.** Smart Tune names the nearly-as-good setup it is
+  least sure about, so one benchmark run sharpens the next plan.
+- **Smart cleanup.** Keeps a chosen amount of free space on the cache drive
+  (Settings > Storage, default 10 GB) by clearing rebuildable caches ranked
+  by how likely they are to be used again: removed builds, then old versions,
+  then by recency and frequency of play. Never the active or a running build,
+  never saves, settings or prefixes, never while a game runs. A **Free space
+  now** button clears every cache that is not in regular use.
+
 ### Changed
+
+- New builds keep their own caches by default, and an update of a source
+  inherits the storage mode and launcher profile of the version it replaces.
+- Git clones record the version they are at (BUILD.txt tag or short commit)
+  and update it after a pull.
+- Lower resource use: the UI polls once a second and skips drawing and page
+  rebuilds while the window is hidden or minimized; idle pages refresh every
+  5 s instead of 2 s; disk scans run every 30 s instead of 3 s in the
+  background; update checks, PortWatch and cleanups wait while a game runs.
+- Automatic cleanup deletes on a worker thread instead of the UI thread, and
+  also clears caches of versions a build has moved past.
+- Performance history keeps the last 200 sessions instead of 60, as training
+  data for Smart Tune.
+
+### Fixed
+
+- Frame-rate samples are timestamped when the game prints them, not when the
+  launcher next polls, so session averages and lows stay exact when the
+  window is hidden.
+
+### Changed (logo and workflow)
 
 - New doodle logo: a fuller palm, a larger retro sun and a bolder play
   button, with less wobble so it stays readable at tray and sidebar sizes.

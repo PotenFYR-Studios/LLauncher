@@ -36,10 +36,11 @@ Manage profiles, graphics, components, builds, saves and updates from one window
 | | | |
 | --- | --- | --- |
 | 🚀 [Install](#-install) | ✨ [Features](#-features) | ⚙️ [How settings are applied](#%EF%B8%8F-how-settings-are-applied) |
-| 🧭 [Tour](#-a-tour-of-the-launcher) | 🔀 [Builds side by side](#-several-builds-side-by-side) | 🛡️ [Safety](#%EF%B8%8F-what-is-never-touched) |
-| 🏗️ [Architecture](#%EF%B8%8F-architecture) | 🔨 [Build from source](#-build-from-source) | 🖥️ [Command line](#%EF%B8%8F-command-line) |
-| 📁 [Files and folders](#-files-and-folders) | 📦 [Releases](#-releases) | ⚖️ [Legal notice](#%EF%B8%8F-legal-notice) |
-| 🤝 [Contributing](#-contributing) | 📜 [License](#-license) | ⭐ [Star History](#-star-history) |
+| 🧭 [Tour](#-a-tour-of-the-launcher) | 🧠 [How Smart Tune learns](#-how-smart-tune-learns) | 🔀 [Builds side by side](#-several-builds-side-by-side) |
+| 🛡️ [Safety](#%EF%B8%8F-what-is-never-touched) | 🏗️ [Architecture](#%EF%B8%8F-architecture) | 🔨 [Build from source](#-build-from-source) |
+| 🖥️ [Command line](#%EF%B8%8F-command-line) | 📁 [Files and folders](#-files-and-folders) | 📦 [Releases](#-releases) |
+| ⚖️ [Legal notice](#%EF%B8%8F-legal-notice) | 🤝 [Contributing](#-contributing) | 📜 [License](#-license) |
+| ⭐ [Star History](#-star-history) | | |
 
 ## 🚀 Install
 
@@ -64,10 +65,10 @@ On Linux, the game runs through Proton via `umu-run`, using the same scripts and
 | | Feature | What it does |
 | --- | --- | --- |
 | 🎮 | **Launcher profile** | Your choices are applied at launch and take priority over `linux.env` and `settings.ini`, without editing those files. |
-| 🧠 | **Smart Tune** | Detects your GPUs and displays, rates each GPU by model, and plans resolution, render scale, frame cap and frame generation for the goal you pick. |
+| 🧠 | **Smart Tune** | Detects your GPUs and displays, rates each GPU by model, and plans resolution, render scale, frame cap and frame generation for the goal you pick. It **learns your PC's real frame rate** from your sessions and benchmarks, and plans from that. |
 | 🎛️ | **Every option** | Every option the build supports, read from its own `settings.ini` comments. Searchable, and each value shows where it comes from. |
 | 📚 | **Library** | Add as many builds as you like from any GitHub repository, PortWatch or a local folder. Install, update, roll back, clone and build them. |
-| 🔀 | **Side by side** | Each build can share storage, keep its own caches, or be fully separate, so several builds can be installed and run at once. |
+| 🔀 | **Side by side** | Each build can share storage, keep its own caches, or be fully separate, so several builds can be installed and run at once. New builds keep their own caches by default, **split per build and per version**. |
 | 🧩 | **Components** | FSR, DLSS, Streamline, SDL3, OptiScaler, DittoSR and more: found on your PC or fetched from official sources in one click. |
 | 💾 | **Saves** | One shared save vault with automatic and scheduled backups, an optional second backup folder, plus restore, export and import. |
 | 📈 | **Performance** | Average and 5%-low fps for every session and build, plus a timed **benchmark** for fair comparisons. |
@@ -75,7 +76,8 @@ On Linux, the game runs through Proton via `umu-run`, using the same scripts and
 | 🔔 | **Notifications** | Desktop notifications for build updates, finished installs, crashes and a nearly full disk. |
 | 🔁 | **Resilient downloads** | Interrupted downloads resume where they stopped and retry automatically. |
 | 🛡️ | **Safety checks** | Never deletes the game, your saves or a running build. Detects games started outside the launcher and stops hung ones. |
-| 🧹 | **Cleanup** | Removes per-build shader caches, leftover data, broken installs and old downloads, manually or automatically. |
+| 🧹 | **Cleanup** | Removes per-build shader caches, leftover data, broken installs and old downloads, manually or automatically. **Smart cleanup** keeps free space on the drive by clearing the caches you are least likely to need again. |
+| 🪶 | **Light footprint** | Polls once a second and draws nothing while hidden or minimized, and pauses update checks, PortWatch and cleanups while a game runs. |
 | 📤 | **Shareable profiles** | Export your launcher profile to a small JSON file and import someone else's. |
 
 ## ⚙️ How settings are applied
@@ -225,17 +227,30 @@ Quick start, controller prompts, upscalers, frame generation, and a searchable r
 
 **Tray and single instance.** A tray icon (StatusNotifierItem on Linux, the notification area on Windows) offers Show/Hide, Play, Stop and Quit. Closing the window while a game runs keeps the launcher in the tray, or asks first if no tray is available. Only one launcher instance runs per user.
 
+## 🧠 How Smart Tune learns
+
+Out of the box, Smart Tune estimates frame rates from a table of GPU models. Every finished session and benchmark then teaches it what your PC really does:
+
+- **A small Bayesian model** predicts the base frame rate from the render size and the frame generation in use. It starts from the table estimate, so it is sensible on day one, and each session moves it toward your measurements.
+- **Per-build speed.** Builds differ in speed, so each one gets its own correction, held back until it has a few sessions.
+- **Only honest data.** Crashed and very short sessions are ignored, and so are sessions that sat on their frame-rate cap (they show the cap, not what the card can do). Recent sessions and timed benchmarks count more.
+- **Careful planning.** Smart Tune plans on the cautious end of the predicted range and prefers setups you have actually measured. The Shown tile gives the likely base range.
+- **A suggested benchmark.** When a nearly-as-good setup is still uncertain, Smart Tune names it, so one benchmark run sharpens the next plan.
+
+Everything runs on your PC in microseconds. Nothing is uploaded.
+
 ## 🔀 Several builds side by side
 
 Every library build has a **storage mode** (Library > Builds > Launch settings > Storage):
 
 | Mode | Prefix, settings.ini, saves | Shader and pipeline caches | Runs next to another build |
 | --- | --- | --- | :---: |
-| **Shared** (default) | common | common | ❌ |
-| **Own caches** | common | its own (`<cache>/builds/<id>`) | ❌ |
+| **Shared** | common | common | ❌ |
+| **Own caches** (default for new builds) | common | its own, per version (`<cache>/builds/<id>`) | ❌ |
 | **Separate** | its own (`<data>/builds/<id>`) | its own | ✅ |
 
-- **Own caches** keeps translated shaders and warmed pipelines per build, so switching builds does not trigger the slow first start every time.
+- **Own caches** keeps translated shaders and warmed pipelines per build, so switching builds does not trigger the slow first start every time. Builds that change in place (a local folder or a git clone) get one cache folder per version (`<cache>/builds/<id>/v-<version>`), so an update or `git pull` never runs on caches made for other game files. Caches written before 0.1.1 move into the right version folder on their own.
+- **Updates keep your choice.** A new release of a source inherits the storage mode and launcher profile of the version it replaces.
 - **Separate** starts with a copy of your `settings.ini`, and its Proton prefix is set up automatically before the first start. Saves are not copied: use **Copy saves here**, or share them through the vault.
 - **Start alongside** runs a build next to the active one, with its log lines tagged by name. If the two builds would share files, the launcher refuses and offers *Use separate storage and start* instead.
 
@@ -266,7 +281,8 @@ Two copies of the same build, or two different builds, can continue the **same g
 | Delete a build | the build folder, its own caches, its leftover download | saves, `settings.ini`, `linux.env`, the vault, backups, the profile |
 | Delete with its data | the above, plus the build's own prefix and data | its saves, zipped into the backups first |
 | Clear shaders or caches | translated shaders, warmed pipelines, DirectStorage and image caches | everything else; caches rebuild on the next start |
-| Automatic cleanup | caches of builds unplayed for N days, downloads beyond the newest 3 | running and recently played builds |
+| Automatic cleanup | caches of builds unplayed for N days, caches of old versions, downloads beyond the newest 3 | running and recently played builds |
+| Smart cleanup | rebuildable caches (shaders, pipelines, DirectStorage, images) of removed builds, old versions, then the least used builds, only until the free-space minimum is met | the active build, running builds, saves, settings, prefixes; never runs while a game plays |
 | Delete saves | the save files, **after** zipping them into the backups | the zip (restore it any time) |
 | Launcher settings | nothing on disk | your files; values are passed at launch |
 
@@ -290,7 +306,7 @@ flowchart TB
     subgraph Bridge["🔌 src/ui (bridge)"]
         View["view.rs: App to models"]
         Actions["actions.rs: callbacks to App"]
-        Poll["mod.rs: 120 ms poll, snapshots"]
+        Poll["mod.rs: adaptive poll, snapshots"]
     end
     subgraph App["🧠 src/app (state and behaviour)"]
         AppMod["mod.rs: App, tasks, sessions"]
@@ -300,7 +316,7 @@ flowchart TB
     subgraph Core["⚙️ src/core (logic, no UI)"]
         Launch["launch, profile, settings"]
         Lib["library, builds, portwatch"]
-        Sys["procs, disk, perf, hardware"]
+        Sys["procs, disk, perf, learn, hardware"]
         SavesC["saves, cleanup, components"]
     end
     Data <--> View
@@ -318,9 +334,9 @@ flowchart TB
 | Interface | `ui/` | Slint markup: theme, widgets, one file per page, the `Ui` global |
 | Bridge | `src/ui/` | fills the `Ui` models from `App`, turns callbacks into `App` calls |
 | Application | `src/app/` | state, navigation, background tasks, game sessions, every operation |
-| Core | `src/core/` | builds, library, launch, saves, processes, disk, fps statistics; no UI code |
+| Core | `src/core/` | builds, library, launch, saves, processes, disk, fps statistics and the fps model; no UI code |
 
-Long-running work (downloads, extraction, shader runs) happens in background tasks that stream log lines and progress back to the UI thread, so the window never freezes.
+Long-running work (downloads, extraction, shader runs, cleanups) happens in background tasks that stream log lines and progress back to the UI thread, so the window never freezes. The UI polls every 120 ms while it is on screen and once a second while hidden, when it also skips drawing and page rebuilds entirely.
 
 ## 🔨 Build from source
 
@@ -374,7 +390,7 @@ The binary is written to `target/release/llauncher` (`llauncher.exe` on Windows)
 | Launch overlay | `~/.cache/llauncher/launch.env` |
 | Game data (prefix, settings.ini, saves) | `~/.local/share/larp` |
 | Caches (shaders, pipelines, DirectStorage) | `~/.cache/larp` |
-| Per-build data and caches | `~/.local/share/larp/builds/<id>`, `~/.cache/larp/builds/<id>` |
+| Per-build data and caches | `~/.local/share/larp/builds/<id>`, `~/.cache/larp/builds/<id>` (plus `/v-<version>` for local and git builds) |
 | Save vault | `~/.local/share/llauncher/save-vault` |
 | Save backups | `~/.cache/larp/save-backups` |
 | Library builds | `~/.local/share/llauncher/builds` (changeable) |
