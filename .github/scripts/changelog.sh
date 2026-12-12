@@ -78,7 +78,10 @@ for type in "${ORDER[@]}"; do
   echo
   printf '%s\n' "${ITEMS[$type]}"
 done
-[[ $any -eq 0 ]] && { echo "_No changes since ${PREV:-the first commit}._"; echo; }
+if [[ $any -eq 0 ]]; then
+  echo "_No changes since ${PREV:-the first commit}._"
+  echo
+fi
 
 cat <<NOTES
 ### 📥 Downloads
@@ -96,5 +99,9 @@ Check a download with \`sha256sum -c SHA256SUMS.txt\`.
 NOTES
 if [[ -n "$REPO" ]]; then
   echo "🔨 Built from [\`${SHA:0:7}\`](https://github.com/${REPO}/commit/${SHA}) on $(date -u '+%Y-%m-%d %H:%M UTC')."
-  [[ -n "$PREV" ]] && echo "📜 Full diff: https://github.com/${REPO}/compare/${PREV}...${TAG}"
+  # An `if`, not `[[ ]] &&`: as the last command, a false test would make the
+  # script exit 1 on the first release, when there is no previous tag.
+  if [[ -n "$PREV" ]]; then
+    echo "📜 Full diff: https://github.com/${REPO}/compare/${PREV}...${TAG}"
+  fi
 fi
