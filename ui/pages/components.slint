@@ -1,6 +1,6 @@
 import { Theme } from "../theme.slint";
 import { Icon } from "../icons.slint";
-import { Card, Btn, ChipView, ChipRow, StatRow, IconText, Muted, Mono } from "../widgets.slint";
+import { Card, Btn, ChipView, ChipRow, StatRow, IconText, Muted, Mono, Divider } from "../widgets.slint";
 import { ActionBar, FileList } from "../parts.slint";
 import { Ui } from "../data.slint";
 
@@ -61,6 +61,7 @@ export component ComponentsPage inherits VerticalLayout {
                 Text { text: "Found on this PC"; font-size: 13px; font-weight: 600; color: Theme.text-dim; }
                 FileList { rows: c.found; icon: Icon.file-text; icon-color: Theme.text-dim; }
             }
+            Divider { }
             ActionBar { actions: c.actions; }
         }
     }

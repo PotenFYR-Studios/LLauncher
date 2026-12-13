@@ -74,6 +74,19 @@ Conventional Commits by `.github/scripts/changelog.sh`.
   `ui/theme.slint`. Two accessibility fixes came with it: text on a filled
   accent uses `Theme.on-accent` (white on the pink accent was 3.1:1, below AA
   for button-size text), and the faintest helper tone was lifted.
+- **PortWatch Lab is a table.** Every build row now has one figure per column
+  (status, milestone reached, frame rate, testers, reports, crashes/h, score,
+  sources) under a header band that names them, with fixed column widths, a
+  rank badge for the top three, a score bar tinted by band and thousands
+  separators, so numbers are compared down a column instead of read out of a
+  dot-separated line. Rows are striped and light up on hover, and the "Add to
+  sources" button lives inside its own row, under a `SOURCES` header.
+- **Rows read as rows across the app.** File and session lists are striped;
+  every card draws a rule under its heading; settings and option rows are
+  separated by a hairline instead of a 2 px gap; candidate, tool, news and
+  takedown items are boxed so their button belongs to them; PortWatch project
+  cards moved `Details` up to the title line and end with a rule above their
+  actions; a component card ends with a rule above its buttons.
 
 ### Fixed
 
@@ -84,6 +97,13 @@ Conventional Commits by `.github/scripts/changelog.sh`.
   and scored as the slow integrated part it is.
 - Intel names carrying `(TM)`/`(R)` now match the model table, and an
   integrated "Arc Graphics" is no longer labelled as Alchemist.
+- Two rows of the PortWatch Lab showed no action at all, which read as a
+  broken or missing button next to the row below. A build without a repository
+  now says "no repository" in the sources column, so every row has the same
+  cells.
+- The screenshot aid captured pages while the fade-in was still running, so
+  every published PNG was slightly dimmer than the real window. The fade is
+  pinned open for the shot.
 
 ## [0.1.1]
 

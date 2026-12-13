@@ -17,7 +17,25 @@ export struct InstallRow { id: string, name: string, path: string, chips: [Chip]
 export struct SourceRow { id: string, name: string, repo: string, chips: [Chip], open: bool, note: string, loading: bool, error: string, releases: [Release], builtin: bool }
 export struct FileRow { name: string, size: string, info: string, path: string, actions: [Action] }
 export struct Project { id: string, rank: int, name: string, dim: bool, tone: int, chips: [Chip], sub: string, progress: float, progress-text: string, stats: [Chip], stats-text: string, expanded: bool, details: string, milestones: [Stat], links: [Link], actions: [Action] }
-export struct LabRow { rank: int, name: string, chips: [Chip], score: float, score-text: string, info: string, actions: [Action] }
+// One row of the PortWatch Lab table. Each figure is its own cell so the
+// columns line up; `note` fills the action cell when there is nothing to add.
+export struct LabRow {
+    rank: int,
+    name: string,
+    status: string,
+    status-tone: int,
+    reached: string,
+    fps: string,
+    testers: string,
+    reports: string,
+    crashes: string,
+    crashes-tone: int,
+    note: string,
+    score: float,
+    score-tone: int,
+    score-text: string,
+    actions: [Action],
+}
 export struct InfoItem { title: string, chips: [Chip], text: string, actions: [Action], url: string }
 export struct CompRow { id: string, name: string, icon: string, blurb: string, chips: [Chip], location: string, files: string, present: bool, applicable: bool, found: [FileRow], actions: [Action] }
 export struct LocRow { label: string, chips: [Chip], path: string, note: string, tone: int, actions: [Action] }

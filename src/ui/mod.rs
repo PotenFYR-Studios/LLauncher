@@ -235,6 +235,11 @@ fn snapshot_pages(window: &MainWindow, bridge: &Rc<RefCell<Bridge>>, dir: std::p
     if let Some(h) = std::env::var("LLAUNCHER_SNAPSHOT_HEIGHT").ok().and_then(|v| v.parse::<f32>().ok()) {
         window.window().set_size(slint::LogicalSize::new(1320.0, h.clamp(600.0, 6000.0)));
     }
+    // LLAUNCHER_SNAPSHOT_VIEW=lab renders the PortWatch tab that asks for it
+    // (projects / lab / more), to check a page's inner views.
+    if let Ok(view) = std::env::var("LLAUNCHER_SNAPSHOT_VIEW") {
+        bridge.borrow_mut().app.portwatch_view = view;
+    }
     let mut shots: Vec<(String, String)> = Vec::new();
     for (page, _, subs) in crate::app::PAGES {
         if subs.is_empty() {
@@ -261,7 +266,14 @@ fn snapshot_pages(window: &MainWindow, bridge: &Rc<RefCell<Bridge>>, dir: std::p
         let i = *index.borrow();
         if i > 0 {
             let (page, sub) = &shots[i - 1];
-            if let Ok(shot) = window.window().take_snapshot() {
+            // The page fade-in is still running a beat after a navigation and
+            // would leave every shot dimmer than the real window.
+            let ui = window.global::<Ui>();
+            let enter = ui.get_enter();
+            ui.set_enter(1.0);
+            let shot = window.window().take_snapshot();
+            ui.set_enter(enter);
+            if let Ok(shot) = shot {
                 let name = if sub.is_empty() { page.clone() } else { format!("{page}-{sub}") };
                 let path = dir.join(format!("{name}.png"));
                 let img = image::RgbaImage::from_raw(shot.width(), shot.height(), shot.as_bytes().to_vec());

@@ -503,6 +503,7 @@ The binary is written to `target/release/llauncher` (`llauncher.exe` on Windows)
 | `LARP_LAUNCHER_TAB` | open a page, such as `play`, `library`, `saves` or `settings/storage` |
 | `LLAUNCHER_SNAPSHOT=<dir>` | render every page to PNG in `<dir>` and exit (how these screenshots were made) |
 | `LLAUNCHER_SNAPSHOT_HEIGHT=<px>` | with `LLAUNCHER_SNAPSHOT`, render taller pages to check content below the fold |
+| `LLAUNCHER_SNAPSHOT_VIEW=<projects\|lab\|more>` | with `LLAUNCHER_SNAPSHOT`, render that PortWatch tab |
 
 ## 📁 Files and folders
 

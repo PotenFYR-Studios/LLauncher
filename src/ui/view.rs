@@ -1571,8 +1571,8 @@ fn portwatch_page(ui: &Ui, b: &mut Bridge) {
     let ranked = feed.lab.ranked();
     let top = ranked.iter().filter_map(|b| b.lab.as_ref().map(|l| l.score)).fold(1.0f64, f64::max);
     ui.set_lab_head(s(format!(
-        "{} testers · {} reports · updated {}",
-        feed.lab.totals.testers, feed.lab.totals.reports, feed.lab.updated
+        "{} testers · {} reports · updated {}. Community test results, not the project ranking.",
+        util::count(feed.lab.totals.testers), util::count(feed.lab.totals.reports), feed.lab.updated
     )));
     let lab: Vec<LabRow> = ranked
         .iter()
@@ -1580,26 +1580,36 @@ fn portwatch_page(ui: &Ui, b: &mut Bridge) {
         .enumerate()
         .map(|(i, l)| {
             let score = l.lab.as_ref().map(|x| x.score).unwrap_or(0.0);
-            let mut chips = vec![chip(&l.status, if l.status == "available" { GOOD } else { MUTED })];
-            if let Some(x) = &l.lab {
-                chips.push(chip(&x.reached, CYAN));
-            }
-            if let Some(r) = &l.fps_range
-                && r.len() == 2 {
-                    chips.push(chip(format!("{:.0} to {:.0} fps", r[0], r[1]), VIOLET));
-                }
-            let acts = match &l.repo {
-                Some(repo) if !repo.is_empty() => vec![action("Add to sources", icon::PLUS, "pw-add-repo", format!("{repo}|{}", l.name), 0, true)],
-                _ => Vec::new(),
+            let has_repo = l.repo.as_deref().map(|r| !r.is_empty()).unwrap_or(false);
+            let acts = if has_repo {
+                vec![action("Add to sources", icon::PLUS, "pw-add-repo", format!("{}|{}", l.repo.clone().unwrap_or_default(), l.name), 0, true)]
+            } else {
+                Vec::new()
             };
             LabRow {
                 rank: i as i32 + 1,
                 name: s(&l.name),
-                chips: lists.list(&format!("lab-chips:{}", l.name), chips),
+                status: s(&l.status),
+                status_tone: if l.status == "available" { GOOD } else { MUTED },
+                reached: s(l.lab.as_ref().map(|x| x.reached.as_str()).unwrap_or("")),
+                fps: s(match &l.fps_range {
+                    Some(r) if r.len() == 2 => format!("{:.0}–{:.0}", r[0], r[1]),
+                    _ => "—".to_string(),
+                }),
+                testers: s(util::count(l.testers)),
+                reports: s(util::count(l.reports)),
+                crashes: s(l.crashes_per_hour.map(|c| format!("{c:.1}")).unwrap_or_else(|| "—".to_string())),
+                crashes_tone: match l.crashes_per_hour {
+                    Some(c) if c >= 1.0 => BAD,
+                    Some(c) if c >= 0.5 => WARN,
+                    Some(_) => TEXT,
+                    None => MUTED,
+                },
+                note: s(if has_repo { "" } else { "no repository" }),
                 score: (score / top) as f32,
+                score_tone: if score >= 90.0 { ACCENT } else if score >= 80.0 { CYAN } else { MUTED },
                 score_text: s(format!("{score:.0}")),
-                info: s(format!("{} testers · {} reports{}", l.testers, l.reports, l.crashes_per_hour.map(|c| format!(" · {c:.1} crashes/h")).unwrap_or_default())),
-                actions: lists.list(&format!("lab-act:{}", l.name), acts),
+                actions: lists.list(&format!("lab-act:{i}"), acts),
             }
         })
         .collect();

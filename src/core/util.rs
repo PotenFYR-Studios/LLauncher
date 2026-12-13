@@ -39,6 +39,19 @@ pub fn human_bytes(bytes: u64) -> String {
     }
 }
 
+/// 4953 -> "4,953": counts in table columns are read as numbers.
+pub fn count(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 pub fn age_text(seconds: u64) -> String {
     match seconds {
         0..=90 => "just now".to_string(),
@@ -152,3 +165,19 @@ pub fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::count;
+
+    #[test]
+    fn count_groups_thousands() {
+        assert_eq!(count(0), "0");
+        assert_eq!(count(9), "9");
+        assert_eq!(count(999), "999");
+        assert_eq!(count(1000), "1,000");
+        assert_eq!(count(1480), "1,480");
+        assert_eq!(count(9083), "9,083");
+        assert_eq!(count(1234567), "1,234,567");
+    }
+}

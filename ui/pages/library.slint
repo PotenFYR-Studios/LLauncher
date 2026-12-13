@@ -116,12 +116,14 @@ component Builds inherits VerticalLayout {
             spacing: 6px;
             Rectangle {
                 border-radius: 9px;
-                background: ta2.has-hover ? Theme.surface-2 : transparent;
-                min-height: 40px;
+                background: ta2.has-hover ? Theme.surface-3 : Theme.surface-2;
+                border-width: 1px;
+                border-color: Theme.line;
+                min-height: 46px;
                 ta2 := TouchArea { mouse-cursor: pointer; clicked => { Ui.act("toggle-source", s.id); } }
                 HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 6px;
+                    padding-left: 12px;
+                    padding-right: 8px;
                     spacing: 10px;
                     IconText { text: s.open ? Icon.caret-down : Icon.caret-right; font-size: 13px; }
                     Text { text: s.name; font-size: 14px; font-weight: 700; color: Theme.text; vertical-alignment: center; }
@@ -271,6 +273,84 @@ component Updates inherits VerticalLayout {
     }
 }
 
+// PortWatch Lab as a table. The header and every row share one set of column
+// widths, so a figure always lands under its own label and a row's button
+// cannot be read as its neighbour's.
+component LabTable inherits VerticalLayout {
+    property <length> c-rank: 28px;
+    property <length> c-status: 76px;
+    property <length> c-reached: 76px;
+    property <length> c-fps: 56px;
+    property <length> c-num: 56px;
+    property <length> c-score: 104px;
+    property <length> c-act: 132px;
+    spacing: 2px;
+
+    Rectangle {
+        border-radius: 8px;
+        background: Theme.surface-2;
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 8px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            spacing: 10px;
+            Text { text: "#"; width: root.c-rank; font-size: 11px; font-weight: 700; color: Theme.faint; horizontal-alignment: center; }
+            Text { text: "BUILD"; horizontal-stretch: 1; font-size: 11px; font-weight: 700; color: Theme.faint; }
+            Text { text: "STATUS"; width: root.c-status; font-size: 11px; font-weight: 700; color: Theme.faint; }
+            Text { text: "REACHED"; width: root.c-reached; font-size: 11px; font-weight: 700; color: Theme.faint; }
+            Text { text: "FPS"; width: root.c-fps; font-size: 11px; font-weight: 700; color: Theme.faint; }
+            Text { text: "TESTERS"; width: root.c-num; font-size: 11px; font-weight: 700; color: Theme.faint; horizontal-alignment: right; }
+            Text { text: "REPORTS"; width: root.c-num; font-size: 11px; font-weight: 700; color: Theme.faint; horizontal-alignment: right; }
+            Text { text: "CRASH/H"; width: root.c-num; font-size: 11px; font-weight: 700; color: Theme.faint; horizontal-alignment: right; }
+            Text { text: "SCORE"; width: root.c-score; font-size: 11px; font-weight: 700; color: Theme.faint; }
+            Text { text: "SOURCES"; width: root.c-act; font-size: 11px; font-weight: 700; color: Theme.faint; }
+        }
+    }
+    for l[i] in Ui.lab: Rectangle {
+        border-radius: 8px;
+        background: hit.has-hover ? Theme.surface-3 : (mod(i, 2) == 1 ? Theme.surface-2 : transparent);
+        hit := TouchArea { }
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 8px;
+            spacing: 10px;
+            min-height: 46px;
+            HorizontalLayout {
+                width: root.c-rank;
+                alignment: center;
+                Rectangle {
+                    width: 24px;
+                    height: 20px;
+                    border-radius: 6px;
+                    background: l.rank <= 3 ? Theme.accent.with-alpha(0.16) : transparent;
+                    Text { text: l.rank; font-size: 12px; font-weight: 800; color: l.rank <= 3 ? Theme.accent : Theme.muted; horizontal-alignment: center; vertical-alignment: center; }
+                }
+            }
+            Text { text: l.name; horizontal-stretch: 1; font-size: 13px; font-weight: 700; color: Theme.text; overflow: elide; vertical-alignment: center; }
+            HorizontalLayout { width: root.c-status; alignment: center; ChipView { text: l.status; tone: l.status-tone; } }
+            HorizontalLayout { width: root.c-reached; alignment: center; if l.reached != "": ChipView { text: l.reached; tone: 5; } }
+            Text { text: l.fps; width: root.c-fps; font-size: 12px; color: Theme.text-dim; vertical-alignment: center; }
+            Text { text: l.testers; width: root.c-num; font-size: 12px; color: Theme.text-dim; horizontal-alignment: right; vertical-alignment: center; }
+            Text { text: l.reports; width: root.c-num; font-size: 12px; color: Theme.text-dim; horizontal-alignment: right; vertical-alignment: center; }
+            Text { text: l.crashes; width: root.c-num; font-size: 12px; font-weight: 600; color: Theme.tone(l.crashes-tone); horizontal-alignment: right; vertical-alignment: center; }
+            HorizontalLayout {
+                width: root.c-score;
+                alignment: center;
+                spacing: 8px;
+                Meter { width: 52px; value: l.score; tone: l.score-tone; }
+                Text { text: l.score-text; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.tone(l.score-tone); horizontal-alignment: right; vertical-alignment: center; }
+            }
+            HorizontalLayout {
+                width: root.c-act;
+                alignment: center;
+                if l.actions.length > 0: ActionBar { actions: l.actions; }
+                if l.actions.length == 0: Text { text: l.note; font-size: 12px; color: Theme.faint; vertical-alignment: center; }
+            }
+        }
+    }
+}
+
 component PortWatch inherits VerticalLayout {
     spacing: 20px;
     Rectangle {
@@ -348,7 +428,7 @@ component PortWatch inherits VerticalLayout {
             opacity: p.dim ? 0.72 : 1.0;
             VerticalLayout {
                 padding: 14px;
-                spacing: 8px;
+                spacing: 10px;
                 HorizontalLayout {
                     spacing: 12px;
                     Rectangle {
@@ -362,28 +442,32 @@ component PortWatch inherits VerticalLayout {
                     }
                     VerticalLayout {
                         horizontal-stretch: 1;
-                        spacing: 5px;
+                        spacing: 6px;
                         HorizontalLayout {
                             spacing: 8px;
                             Text { text: p.name; font-size: 15px; font-weight: 700; color: p.dim ? Theme.muted : Theme.text; vertical-alignment: center; }
                             ChipRow { chips: p.chips; }
                             Rectangle { horizontal-stretch: 1; }
                         }
-                        if p.sub != "": Text { text: p.sub; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+                        if p.sub != "": Text { text: p.sub; color: Theme.text-dim; font-size: 12.5px; wrap: word-wrap; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Btn { text: p.expanded ? "Less" : "Details"; icon: p.expanded ? Icon.caret-up : Icon.caret-down; small: true; kind: 2; clicked => { Ui.act("pw-expand", p.id); } }
                     }
                 }
                 HorizontalLayout {
-                    spacing: 10px;
-                    Meter { width: 220px; value: p.progress; tone: p.tone; y: (parent.height - 8px) / 2; }
+                    spacing: 12px;
+                    Meter { width: 240px; value: p.progress; tone: p.tone; y: (parent.height - 8px) / 2; }
                     Text { text: p.progress-text; font-size: 13px; font-weight: 700; color: Theme.tone(p.tone); vertical-alignment: center; }
                     VerticalLayout { alignment: center; ChipRow { chips: p.stats; } }
                     Rectangle { horizontal-stretch: 1; }
                 }
-                HorizontalLayout {
+                if p.actions.length > 0: Divider { }
+                if p.actions.length > 0: HorizontalLayout {
                     spacing: 8px;
                     ActionBar { actions: p.actions; }
                     Rectangle { horizontal-stretch: 1; }
-                    Btn { text: p.expanded ? "Less" : "Details"; icon: p.expanded ? Icon.caret-up : Icon.caret-down; small: true; kind: 2; clicked => { Ui.act("pw-expand", p.id); } }
                 }
                 if p.expanded: VerticalLayout {
                     spacing: 8px;
@@ -405,26 +489,12 @@ component PortWatch inherits VerticalLayout {
         title: "PortWatch Lab";
         subtitle: Ui.lab-head;
         icon: Icon.flask;
-        inner-spacing: 6px;
-        for l in Ui.lab: HorizontalLayout {
-            spacing: 10px;
-            min-height: 36px;
-            Text { text: l.rank; width: 22px; font-size: 13px; font-weight: 800; color: l.rank <= 3 ? Theme.text : Theme.muted; vertical-alignment: center; }
-            VerticalLayout {
-                horizontal-stretch: 1;
-                alignment: center;
-                spacing: 3px;
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text { text: l.name; font-size: 13px; font-weight: 700; color: Theme.text; vertical-alignment: center; }
-                    ChipRow { chips: l.chips; }
-                    Rectangle { horizontal-stretch: 1; }
-                }
-                Muted { text: l.info; font-size: 12px; }
-            }
-            Meter { width: 120px; value: l.score; tone: 6; y: (parent.height - 8px) / 2; }
-            Text { text: l.score-text; width: 40px; font-size: 12px; font-weight: 700; color: Theme.text; vertical-alignment: center; }
-            VerticalLayout { alignment: center; ActionBar { actions: l.actions; } }
+        inner-spacing: 10px;
+        if Ui.lab.length == 0: Muted { text: "No Lab builds yet. Update the tracker above to fetch them."; }
+        if Ui.lab.length > 0: LabTable { }
+        if Ui.lab.length > 0: Muted {
+            text: "“Add to sources” adds that row's repository to Library › Sources, where you can install its newest release. A build with no repository has nothing to add.";
+            font-size: 12px;
         }
     }
     if Ui.pw-view == "more" && Ui.pw-candidates.length > 0: Card {
