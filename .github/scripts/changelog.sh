@@ -101,6 +101,8 @@ chmod +x llauncher-${VERSION}-linux-x86_64
 ./llauncher-${VERSION}-linux-x86_64
 \`\`\`
 
+The same files without the version in the name (\`llauncher-linux-x86_64\`, \`llauncher-windows-x86_64.exe\`, …) always carry the newest release, which is what \`releases/latest/download/<name>\` and the one-line installs use.
+
 Check a download with \`sha256sum -c SHA256SUMS.txt\`.
 
 NOTES

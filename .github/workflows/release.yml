@@ -180,6 +180,19 @@ jobs:
             [ -f "$f" ] || { echo "::error::$f is missing; not publishing."; exit 1; }
           done
 
+      # Versionless aliases, so `releases/latest/download/llauncher-linux-x86_64`
+      # is a stable URL for a one-line install.
+      - name: 🔗 Aliases for the latest release
+        run: |
+          for f in linux-x86_64 linux-aarch64; do
+            cp "dist/llauncher-$VERSION-$f" "dist/llauncher-$f"
+          done
+          for f in windows-x86_64 windows-aarch64; do
+            cp "dist/llauncher-$VERSION-$f.exe" "dist/llauncher-$f.exe"
+          done
+          chmod +x dist/llauncher-linux-*
+          ls -l dist
+
       - name: 📦 Source archive and checksums
         run: |
           chmod +x dist/llauncher-"$VERSION"-linux-* || true

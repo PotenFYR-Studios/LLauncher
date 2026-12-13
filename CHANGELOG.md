@@ -44,7 +44,10 @@ Conventional Commits by `.github/scripts/changelog.sh`.
 - **Portable downloads.** A release is now four single files — `llauncher-<version>-linux-x86_64`,
   `-linux-aarch64`, `-windows-x86_64.exe`, `-windows-aarch64.exe` — instead of
   tarballs and zips: no installer, no runtime, nothing beside the binary. The
-  source archive and `SHA256SUMS.txt` stay.
+  same four are also published without the version in the name, so
+  `releases/latest/download/llauncher-linux-x86_64` is a stable URL and
+  `curl`/`Invoke-WebRequest` can install it in one line. The source archive and
+  `SHA256SUMS.txt` stay.
 - **Every platform, guaranteed.** Each release ships Linux x86_64 and ARM64
   and Windows x86_64 and ARM64; the Windows ARM64 build is no longer optional,
   publishing is blocked if any of the four packages is missing, and CI starts

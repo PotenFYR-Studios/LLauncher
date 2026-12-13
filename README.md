@@ -44,23 +44,79 @@ Manage profiles, graphics, components, builds, saves and updates from one window
 
 ## 🚀 Install
 
-1. Download the single file for your system from the [latest release](https://github.com/PotenFYR-Studios/LLauncher/releases/latest):
+One portable file per platform: no installer, no runtime to install, nothing beside it. Four ways to get it, all of them supported.
 
-   | System | File |
-   | --- | --- |
-   | 🐧 Linux x86_64 | `llauncher-<version>-linux-x86_64` |
-   | 🐧 Linux ARM64 | `llauncher-<version>-linux-aarch64` |
-   | 🪟 Windows x86_64 | `llauncher-<version>-windows-x86_64.exe` |
-   | 🪟 Windows ARM64 | `llauncher-<version>-windows-aarch64.exe` |
+### 1. One line (Linux)
 
-2. Run it. Every build is **portable**: one file, no installer, no runtime to install, nothing beside it to copy. The fonts, the icon and the toolkit are compiled in, and your settings live in the user's config folder (`~/.config/larp` on Linux, `%APPDATA%\larp` on Windows), or beside the binary with portable mode on.
+```sh
+mkdir -p ~/.local/bin
+curl -fsSL -o ~/.local/bin/llauncher \
+  "https://github.com/PotenFYR-Studios/LLauncher/releases/latest/download/llauncher-linux-$(uname -m)" \
+  && chmod +x ~/.local/bin/llauncher \
+  && llauncher --version
+```
 
-   ```sh
-   chmod +x llauncher-<version>-linux-x86_64   # once, on Linux
-   ./llauncher-<version>-linux-x86_64
-   ```
+`$(uname -m)` is `x86_64` on Intel and AMD, `aarch64` on ARM, which is exactly the file name. The URL carries no version, so it always points at the newest release and the same line updates the launcher.
 
-   Rename it to `llauncher` if you prefer; `llauncher --install-shortcut` adds it to the Linux application menu, and `llauncher --help` lists the command line.
+### 2. One line (Windows PowerShell)
+
+```powershell
+$arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
+Invoke-WebRequest "https://github.com/PotenFYR-Studios/LLauncher/releases/latest/download/llauncher-windows-$arch.exe" -OutFile llauncher.exe
+.\llauncher.exe
+```
+
+### 3. Download it
+
+From the [latest release](https://github.com/PotenFYR-Studios/LLauncher/releases/latest), or from any older release on the [releases page](https://github.com/PotenFYR-Studios/LLauncher/releases):
+
+| System | File |
+| --- | --- |
+| 🐧 Linux x86_64 | `llauncher-<version>-linux-x86_64` |
+| 🐧 Linux ARM64 | `llauncher-<version>-linux-aarch64` |
+| 🪟 Windows x86_64 | `llauncher-<version>-windows-x86_64.exe` |
+| 🪟 Windows ARM64 | `llauncher-<version>-windows-aarch64.exe` |
+
+The same files without the version in the name (`llauncher-linux-x86_64`, `llauncher-windows-aarch64.exe`, …) always carry the newest release; those are the ones the one-liners above use.
+
+```sh
+chmod +x llauncher-<version>-linux-x86_64   # once, on Linux
+./llauncher-<version>-linux-x86_64
+```
+
+Rename it to `llauncher` if you prefer. `llauncher --install-shortcut` adds it to the Linux application menu, and `llauncher --help` lists the command line.
+
+### 4. From source (git clone)
+
+```sh
+git clone https://github.com/PotenFYR-Studios/LLauncher
+cd LLauncher
+./build.sh --run          # release build, then start it
+```
+
+```powershell
+git clone https://github.com/PotenFYR-Studios/LLauncher
+cd LLauncher
+.\build.ps1
+```
+
+Needs Rust 1.85 or newer, plus the GUI development packages on Linux: see [Build from source](#-build-from-source). `cargo install --path .` puts `llauncher` in `~/.cargo/bin` if you would rather have it on `PATH`; `git checkout v0.2.0` builds a specific release instead of the tip of `main`.
+
+### Check the download
+
+Every release carries `SHA256SUMS.txt` for all of its files:
+
+```sh
+sha256sum -c SHA256SUMS.txt --ignore-missing
+```
+
+```powershell
+Get-Content SHA256SUMS.txt | ForEach-Object { $h, $f = $_ -split '\s+', 2; if ((Get-FileHash $f.Trim() -Algorithm SHA256).Hash -eq $h.ToUpper()) { "ok   $f" } else { "BAD  $f" } }
+```
+
+### Portable by design
+
+Nothing beside the binary is needed: the fonts, the icon and the toolkit are compiled in, so it runs from any folder, a USB stick, or `~/bin`. Settings live in the user's config folder (`~/.config/larp` on Linux, `%APPDATA%\larp` on Windows); turn on **portable mode** in Settings > Launcher to keep them beside the binary instead. Removing the file (and the config folder) removes the launcher.
 
 Every release carries all four builds, and none of them is optional: a build that fails, or whose binary does not start, blocks the release instead of shipping three quarters of it. Before a file is uploaded, CI runs the binary it just made (`--version`) on the same machine and architecture, so what you download is known to start.
 
@@ -71,11 +127,13 @@ Every release carries all four builds, and none of them is optional: a build tha
 | `windows-x86_64` | Windows 10/11 x86_64 | nothing beyond Windows itself (the MSVC runtime ships with it) |
 | `windows-aarch64` | Windows 11 on ARM | nothing beyond Windows; the x86_64 game runs through Windows' own emulation |
 
-The launcher itself is native on all four. Only the game stays x86_64. The Windows builds are unsigned, so SmartScreen asks once ("More info" → "Run anyway"); the checksums in `SHA256SUMS.txt` are there to check the download.
+The launcher itself is native on all four. Only the game stays x86_64. The Windows builds are unsigned, so SmartScreen asks once ("More info" → "Run anyway"); use the checksums above to be sure of what you downloaded.
 
-3. On the **Play** page, choose the game executable (`game_scarlett_master.exe`) if it isn't detected automatically.
-4. Pick a **Profile** preset, or let **Smart Tune** plan one for your GPU and display.
-5. When every pre-flight check is green, press **Play**.
+### First run
+
+1. On the **Play** page, choose the game executable (`game_scarlett_master.exe`) if it isn't detected automatically.
+2. Pick a **Profile** preset, or let **Smart Tune** plan one for your GPU and display.
+3. When every pre-flight check is green, press **Play**.
 
 On Linux, the game runs through Proton via `umu-run`, using the same scripts and environment as the build's `linux/run.sh`. On Windows, `larp.exe` runs natively.
 
