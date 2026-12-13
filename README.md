@@ -66,7 +66,18 @@ Invoke-WebRequest "https://github.com/PotenFYR-Studios/LLauncher/releases/latest
 .\llauncher.exe
 ```
 
-### 3. Download it
+### 3. One line (Windows cmd)
+
+`curl.exe` ships with Windows 10 and newer, so a plain Command Prompt works too:
+
+```bat
+set "ARCH=x86_64"
+if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" set "ARCH=aarch64"
+curl -L -o llauncher.exe "https://github.com/PotenFYR-Studios/LLauncher/releases/latest/download/llauncher-windows-%ARCH%.exe"
+llauncher.exe
+```
+
+### 4. Download it
 
 From the [latest release](https://github.com/PotenFYR-Studios/LLauncher/releases/latest), or from any older release on the [releases page](https://github.com/PotenFYR-Studios/LLauncher/releases):
 
@@ -86,7 +97,7 @@ chmod +x llauncher-<version>-linux-x86_64   # once, on Linux
 
 Rename it to `llauncher` if you prefer. `llauncher --install-shortcut` adds it to the Linux application menu, and `llauncher --help` lists the command line.
 
-### 4. From source (git clone)
+### 5. From source (git clone)
 
 ```sh
 git clone https://github.com/PotenFYR-Studios/LLauncher
@@ -100,19 +111,43 @@ cd LLauncher
 .\build.ps1
 ```
 
+```bat
+git clone https://github.com/PotenFYR-Studios/LLauncher
+cd LLauncher
+cargo build --release
+:: or run the PowerShell script from cmd:
+:: powershell -ExecutionPolicy Bypass -File build.ps1
+```
+
 Needs Rust 1.85 or newer, plus the GUI development packages on Linux: see [Build from source](#-build-from-source). `cargo install --path .` puts `llauncher` in `~/.cargo/bin` if you would rather have it on `PATH`; `git checkout v0.2.0` builds a specific release instead of the tip of `main`.
 
 ### Check the download
 
-Every release carries `SHA256SUMS.txt` for all of its files:
+Every release carries `SHA256SUMS.txt` for all of its files.
+
+**Linux / macOS shell**
 
 ```sh
 sha256sum -c SHA256SUMS.txt --ignore-missing
 ```
 
+**PowerShell**
+
 ```powershell
-Get-Content SHA256SUMS.txt | ForEach-Object { $h, $f = $_ -split '\s+', 2; if ((Get-FileHash $f.Trim() -Algorithm SHA256).Hash -eq $h.ToUpper()) { "ok   $f" } else { "BAD  $f" } }
+Get-Content SHA256SUMS.txt | ForEach-Object {
+  $hash, $file = $_ -split '\s+', 2
+  $got = (Get-FileHash $file.Trim() -Algorithm SHA256).Hash
+  if ($got -eq $hash.ToUpper()) { "ok   $file" } else { "BAD  $file" }
+}
 ```
+
+**Command Prompt**
+
+```bat
+certutil -hashfile llauncher.exe SHA256
+```
+
+`certutil` prints the hash with spaces between the bytes; drop them and it must equal the hash for `llauncher-windows-x86_64.exe` (or the ARM64 file) in `SHA256SUMS.txt`.
 
 ### Portable by design
 
@@ -127,7 +162,7 @@ Every release carries all four builds, and none of them is optional: a build tha
 | `windows-x86_64` | Windows 10/11 x86_64 | nothing beyond Windows itself (the MSVC runtime ships with it) |
 | `windows-aarch64` | Windows 11 on ARM | nothing beyond Windows; the x86_64 game runs through Windows' own emulation |
 
-The launcher itself is native on all four. Only the game stays x86_64. The Windows builds are unsigned, so SmartScreen asks once ("More info" → "Run anyway"); use the checksums above to be sure of what you downloaded.
+The launcher itself is native on all four. Only the game stays x86_64. The Windows builds are unsigned, so SmartScreen asks once in both shells ("More info" → "Run anyway"); use the checksums above to be sure of what you downloaded.
 
 ### First run
 
