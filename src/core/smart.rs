@@ -23,6 +23,7 @@ pub enum Arch {
     Turing,
     NvidiaOld,
     Rdna4,
+    Rdna35,
     Rdna3,
     Rdna2,
     Rdna1,
@@ -42,10 +43,11 @@ impl Arch {
             Arch::Turing => "Turing (RTX 20 / GTX 16)",
             Arch::NvidiaOld => "Pascal or older",
             Arch::Rdna4 => "RDNA 4 (RX 9000)",
+            Arch::Rdna35 => "RDNA 3.5 (Ryzen AI iGPU)",
             Arch::Rdna3 => "RDNA 3 (RX 7000)",
             Arch::Rdna2 => "RDNA 2 (RX 6000)",
             Arch::Rdna1 => "RDNA 1 (RX 5000)",
-            Arch::AmdOld => "GCN / older Radeon",
+            Arch::AmdOld => "Vega / GCN (older Radeon)",
             Arch::Battlemage => "Xe2 Battlemage (Arc B)",
             Arch::Alchemist => "Xe Alchemist (Arc A)",
             Arch::IntelIgpu => "Intel integrated",
@@ -75,6 +77,21 @@ pub struct GpuProfile {
 }
 
 impl GpuProfile {
+    /// Architecture label for the UI. An APU is named for what it is: calling
+    /// it an "RX 6000" card is wrong, and nobody reads "the CPU" as a GPU.
+    pub fn arch_label(&self) -> String {
+        if self.discrete {
+            return self.arch.label().to_string();
+        }
+        match self.arch {
+            Arch::Rdna35 => "RDNA 3.5 iGPU".into(),
+            Arch::Rdna3 => "RDNA 3 iGPU".into(),
+            Arch::Rdna2 => "RDNA 2 iGPU".into(),
+            Arch::Rdna1 => "RDNA 1 iGPU".into(),
+            _ => self.arch.label().to_string(),
+        }
+    }
+
     pub fn features(&self) -> Vec<&'static str> {
         let mut out = Vec::new();
         if self.dlss {
@@ -141,6 +158,9 @@ fn normalize(name: &str) -> String {
         .replace("radeon", " ")
         .replace("intel(r)", " ")
         .replace("intel", " ")
+        .replace("(tm)", " ")
+        .replace("(r)", " ")
+        .replace("corporation", " ")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -168,6 +188,31 @@ fn lookup(table: &[(&'static str, f32)], name: &str) -> Option<(&'static str, f3
         .filter(|(p, _)| has_model(name, p))
         .max_by_key(|(p, _)| p.len())
         .map(|(p, s)| (*p, *s))
+}
+
+/// The architecture of an AMD APU whose iGPU name the driver did not resolve
+/// (the card comes back named after the CPU, e.g. "AMD Ryzen 5 9600X").
+///
+/// shortcut: every such Ryzen is treated as RDNA 2, which is what the desktop
+/// 7000/9000 chips and Rembrandt carry; Phoenix, Hawk Point and Strix Point are
+/// RDNA 3 or 3.5 and get the better label when the name says so. Upgrade to the
+/// gfx target id when the driver exposes it.
+fn apu_arch(name: &str) -> Option<Arch> {
+    if !(name.contains("ryzen") || name.contains("radeon graphics") || name.contains("vega") || name.contains("apu")) {
+        return None;
+    }
+    if name.contains("vega") {
+        return Some(Arch::AmdOld);
+    }
+    let mobile = name.split_whitespace().any(|w| w.ends_with('h') || w.ends_with("hs") || w.ends_with('u'));
+    let strix = name.contains("ai ") || name.contains("strix");
+    Some(if strix {
+        Arch::Rdna35
+    } else if mobile && (name.contains(" 7") || name.contains(" 8") || name.contains(" 9")) {
+        Arch::Rdna3
+    } else {
+        Arch::Rdna2
+    })
 }
 
 pub fn classify(index: usize, gpu: &Gpu) -> GpuProfile {
@@ -223,13 +268,20 @@ pub fn classify(index: usize, gpu: &Gpu) -> GpuProfile {
             } else {
                 arch = Arch::AmdOld;
             }
+            // A CPU name in the GPU slot means the iGPU was never resolved, so
+            // the model table above matched nothing useful: classify the APU.
+            if n.contains("ryzen")
+                && let Some(apu) = apu_arch(&n) {
+                    arch = apu;
+                }
         }
         "intel" => {
             if let Some((model, s)) = lookup(INTEL, &n) {
                 score = Some(s);
+                // "Arc Graphics" with no model number is the integrated Arc.
                 arch = if model.starts_with('b') {
                     Arch::Battlemage
-                } else if model.starts_with('a') {
+                } else if model.starts_with('a') && model != "arc graphics" {
                     Arch::Alchemist
                 } else {
                     Arch::IntelIgpu
@@ -253,11 +305,13 @@ pub fn classify(index: usize, gpu: &Gpu) -> GpuProfile {
         score = score.min(16.0);
     }
 
+    // The driver reports the CPU's name for an unresolved iGPU; show what it is.
+    let short = if n.contains("ryzen") && !gpu.is_discrete { "Ryzen iGPU".to_string() } else { gpu.short_name() };
     let rtx = vendor == "nvidia" && matches!(arch, Arch::Blackwell | Arch::Ada | Arch::Ampere | Arch::Turing) && !n.contains("gtx");
     GpuProfile {
         index,
         name: gpu.name.clone(),
-        short: gpu.short_name(),
+        short,
         vendor: vendor.clone(),
         arch,
         score,
@@ -782,6 +836,30 @@ mod tests {
 
     fn gpu(name: &str, vendor: &str, vram: u64, discrete: bool) -> Gpu {
         Gpu { name: name.into(), vendor: vendor.into(), driver: String::new(), vram_mb: vram, is_discrete: discrete }
+    }
+
+    #[test]
+    fn an_unresolved_ryzen_igpu_is_not_gcn() {
+        // This is what the driver reports on a 9600X: the CPU name, no iGPU name.
+        let p = classify(1, &gpu("AMD Ryzen 5 9600X 6-Core Processor", "amd", 0, false));
+        assert_eq!(p.arch, Arch::Rdna2, "{}", p.arch.label());
+        assert!(p.score <= 16.0);
+        assert!(!p.fsr4 && !p.dlss);
+        let p = classify(1, &gpu("AMD Ryzen AI 9 365 w/ Radeon 890M", "amd", 512, false));
+        assert_eq!(p.arch, Arch::Rdna35);
+        let p = classify(1, &gpu("AMD Ryzen 7 7840HS w/ Radeon 780M", "amd", 512, false));
+        assert_eq!(p.arch, Arch::Rdna3);
+        let p = classify(1, &gpu("AMD Radeon Vega 8", "amd", 512, false));
+        assert_eq!(p.arch, Arch::AmdOld);
+    }
+
+    #[test]
+    fn intel_names_with_tm_still_match() {
+        let p = classify(0, &gpu("Intel(R) Arc(TM) Graphics", "intel", 0, false));
+        assert_eq!(p.arch, Arch::IntelIgpu);
+        let p = classify(0, &gpu("Intel(R) Arc(TM) B580 Graphics", "intel", 12288, true));
+        assert_eq!(p.arch, Arch::Battlemage);
+        assert_eq!(p.score, 48.0);
     }
 
     #[test]
