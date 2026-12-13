@@ -44,26 +44,34 @@ Manage profiles, graphics, components, builds, saves and updates from one window
 
 ## 🚀 Install
 
-1. Download the package for your system from the [latest release](https://github.com/PotenFYR-Studios/LLauncher/releases/latest):
+1. Download the single file for your system from the [latest release](https://github.com/PotenFYR-Studios/LLauncher/releases/latest):
 
    | System | File |
    | --- | --- |
-   | 🐧 Linux x86_64 | `llauncher-<version>-linux-x86_64.tar.gz` |
-   | 🐧 Linux ARM64 | `llauncher-<version>-linux-aarch64.tar.gz` |
-   | 🪟 Windows x86_64 | `llauncher-<version>-windows-x86_64.zip` |
-   | 🪟 Windows ARM64 | `llauncher-<version>-windows-aarch64.zip` |
+   | 🐧 Linux x86_64 | `llauncher-<version>-linux-x86_64` |
+   | 🐧 Linux ARM64 | `llauncher-<version>-linux-aarch64` |
+   | 🪟 Windows x86_64 | `llauncher-<version>-windows-x86_64.exe` |
+   | 🪟 Windows ARM64 | `llauncher-<version>-windows-aarch64.exe` |
 
-2. Unpack it and start `llauncher` (`llauncher.exe` on Windows). On Linux, `llauncher --install-shortcut` adds it to the application menu.
-Every release carries all four packages, and none of them is optional: a build that fails, or whose binary does not start, blocks the release instead of shipping three quarters of it. Before a package is uploaded, CI runs the binary it just made (`--version`) on the same machine and architecture, so what you download is known to start.
+2. Run it. Every build is **portable**: one file, no installer, no runtime to install, nothing beside it to copy. The fonts, the icon and the toolkit are compiled in, and your settings live in the user's config folder (`~/.config/larp` on Linux, `%APPDATA%\larp` on Windows), or beside the binary with portable mode on.
 
-| Package | Runs on | Needs |
+   ```sh
+   chmod +x llauncher-<version>-linux-x86_64   # once, on Linux
+   ./llauncher-<version>-linux-x86_64
+   ```
+
+   Rename it to `llauncher` if you prefer; `llauncher --install-shortcut` adds it to the Linux application menu, and `llauncher --help` lists the command line.
+
+Every release carries all four builds, and none of them is optional: a build that fails, or whose binary does not start, blocks the release instead of shipping three quarters of it. Before a file is uploaded, CI runs the binary it just made (`--version`) on the same machine and architecture, so what you download is known to start.
+
+| Build | Runs on | Needs |
 | --- | --- | --- |
 | `linux-x86_64` | any x86_64 desktop | a desktop session (X11 or Wayland), OpenGL, and the usual desktop libraries (`libxkbcommon`, `libwayland-client`, `libX11`, `libfontconfig`): present on a normal install |
 | `linux-aarch64` | ARM64 desktops (Asahi, Snapdragon X Linux, servers) | the same, plus **FEX** for the game, because Proton runs an x86_64 `larp.exe` |
 | `windows-x86_64` | Windows 10/11 x86_64 | nothing beyond Windows itself (the MSVC runtime ships with it) |
 | `windows-aarch64` | Windows 11 on ARM | nothing beyond Windows; the x86_64 game runs through Windows' own emulation |
 
-The launcher itself is native on all four. Only the game stays x86_64.
+The launcher itself is native on all four. Only the game stays x86_64. The Windows builds are unsigned, so SmartScreen asks once ("More info" → "Run anyway"); the checksums in `SHA256SUMS.txt` are there to check the download.
 
 3. On the **Play** page, choose the game executable (`game_scarlett_master.exe`) if it isn't detected automatically.
 4. Pick a **Profile** preset, or let **Smart Tune** plan one for your GPU and display.

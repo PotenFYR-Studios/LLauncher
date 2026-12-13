@@ -83,8 +83,6 @@ jobs:
           - { name: "🪟 Windows x86_64", os: windows-latest, target: x86_64-pc-windows-msvc, platform: windows-x86_64 }
           - { name: "🪟 Windows ARM64", os: windows-11-arm, target: aarch64-pc-windows-msvc, platform: windows-aarch64 }
     runs-on: ${{ matrix.os }}
-    env:
-      PKG: llauncher-${{ needs.meta.outputs.version }}-${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v7
 
@@ -121,37 +119,43 @@ jobs:
             throw "unexpected --version output"
           }
 
-      - name: 📦 Package (Linux)
+      # Portable: one file, no installer, no sidecar files. The Unicode fonts,
+      # the logo and the Slint runtime are compiled in, so the binary runs from
+      # anywhere and keeps its state in the user's config folder.
+      - name: 📦 Portable binary (Linux)
         if: runner.os == 'Linux'
         run: |
-          mkdir -p "$PKG"
-          cp "target/${{ matrix.target }}/release/llauncher" "$PKG/"
-          cp README.md LICENSE COMMONS-CLAUSE NOTICE.md "$PKG/"
-          cp assets/logo-256.png "$PKG/llauncher.png"
-          tar -czf "$PKG.tar.gz" "$PKG"
+          out="llauncher-${{ needs.meta.outputs.version }}-${{ matrix.platform }}"
+          install -m 0755 "target/${{ matrix.target }}/release/llauncher" "$out"
+          file "$out"
+          ls -l "$out"
 
-      - name: 📦 Package (Windows)
+      - name: 📦 Portable binary (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force $env:PKG | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/llauncher.exe" $env:PKG
-          Copy-Item README.md, LICENSE, COMMONS-CLAUSE, NOTICE.md $env:PKG
-          Copy-Item assets/logo-256.png "$env:PKG/llauncher.png"
-          Compress-Archive -Path $env:PKG -DestinationPath "$env:PKG.zip"
+          $out = "llauncher-${{ needs.meta.outputs.version }}-${{ matrix.platform }}.exe"
+          Copy-Item "target/${{ matrix.target }}/release/llauncher.exe" $out
+          Get-Item $out | Format-Table Name, Length
 
       - uses: actions/upload-artifact@v7
+        if: runner.os == 'Linux'
         with:
           name: ${{ matrix.platform }}
-          path: |
-            ${{ env.PKG }}.tar.gz
-            ${{ env.PKG }}.zip
+          path: llauncher-${{ needs.meta.outputs.version }}-${{ matrix.platform }}
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows'
+        with:
+          name: ${{ matrix.platform }}
+          path: llauncher-${{ needs.meta.outputs.version }}-${{ matrix.platform }}.exe
           if-no-files-found: error
 
   publish:
     name: 🚀 Publish
     needs: [meta, test, build]
-    # Publish when the tests passed and every platform package is in hand: the
+    # Publish when the tests passed and every platform build is in hand: the
     # check below lists each one, so a missing build blocks the release instead
     # of shipping a partial set.
     if: ${{ !cancelled() && needs.meta.result == 'success' && needs.test.result == 'success' }}
@@ -171,13 +175,14 @@ jobs:
 
       - name: Check the required builds
         run: |
-          for p in linux-x86_64.tar.gz linux-aarch64.tar.gz windows-x86_64.zip windows-aarch64.zip; do
+          for p in linux-x86_64 linux-aarch64 windows-x86_64.exe windows-aarch64.exe; do
             f="dist/llauncher-$VERSION-$p"
             [ -f "$f" ] || { echo "::error::$f is missing; not publishing."; exit 1; }
           done
 
       - name: 📦 Source archive and checksums
         run: |
+          chmod +x dist/llauncher-"$VERSION"-linux-* || true
           git archive --format=tar.gz --prefix="llauncher-$VERSION/" -o "dist/llauncher-$VERSION-source.tar.gz" HEAD
           cd dist && sha256sum llauncher-* > SHA256SUMS.txt && cat SHA256SUMS.txt
 

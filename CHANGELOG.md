@@ -41,6 +41,10 @@ Conventional Commits by `.github/scripts/changelog.sh`.
 - **New mark.** The logo is now a hand-drawn "LL" monogram: two letters as
   irregular marker strokes with an ink edge and a pencil underdraw, drawn by
   `assets/logo-gen.py` and legible down to 96 px.
+- **Portable downloads.** A release is now four single files — `llauncher-<version>-linux-x86_64`,
+  `-linux-aarch64`, `-windows-x86_64.exe`, `-windows-aarch64.exe` — instead of
+  tarballs and zips: no installer, no runtime, nothing beside the binary. The
+  source archive and `SHA256SUMS.txt` stay.
 - **Every platform, guaranteed.** Each release ships Linux x86_64 and ARM64
   and Windows x86_64 and ARM64; the Windows ARM64 build is no longer optional,
   publishing is blocked if any of the four packages is missing, and CI starts

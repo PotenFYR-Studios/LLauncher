@@ -88,11 +88,18 @@ cat <<NOTES
 
 | Platform | File |
 | --- | --- |
-| 🐧 Linux x86_64 | \`llauncher-${VERSION}-linux-x86_64.tar.gz\` |
-| 🐧 Linux ARM64 | \`llauncher-${VERSION}-linux-aarch64.tar.gz\` |
-| 🪟 Windows x86_64 | \`llauncher-${VERSION}-windows-x86_64.zip\` |
-| 🪟 Windows ARM64 | \`llauncher-${VERSION}-windows-aarch64.zip\` (when its build succeeds) |
+| 🐧 Linux x86_64 | \`llauncher-${VERSION}-linux-x86_64\` |
+| 🐧 Linux ARM64 | \`llauncher-${VERSION}-linux-aarch64\` |
+| 🪟 Windows x86_64 | \`llauncher-${VERSION}-windows-x86_64.exe\` |
+| 🪟 Windows ARM64 | \`llauncher-${VERSION}-windows-aarch64.exe\` |
 | 📦 Source | \`llauncher-${VERSION}-source.tar.gz\` |
+
+Each one is a single portable file: no installer, no runtime, nothing beside it. On Linux make it executable once:
+
+\`\`\`sh
+chmod +x llauncher-${VERSION}-linux-x86_64
+./llauncher-${VERSION}-linux-x86_64
+\`\`\`
 
 Check a download with \`sha256sum -c SHA256SUMS.txt\`.
 
