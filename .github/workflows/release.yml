@@ -78,12 +78,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "🐧 Linux x86_64", os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, platform: linux-x86_64, optional: false }
-          - { name: "🐧 Linux ARM64", os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, platform: linux-aarch64, optional: false }
-          - { name: "🪟 Windows x86_64", os: windows-latest, target: x86_64-pc-windows-msvc, platform: windows-x86_64, optional: false }
-          - { name: "🪟 Windows ARM64", os: windows-11-arm, target: aarch64-pc-windows-msvc, platform: windows-aarch64, optional: true }
+          - { name: "🐧 Linux x86_64", os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, platform: linux-x86_64 }
+          - { name: "🐧 Linux ARM64", os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, platform: linux-aarch64 }
+          - { name: "🪟 Windows x86_64", os: windows-latest, target: x86_64-pc-windows-msvc, platform: windows-x86_64 }
+          - { name: "🪟 Windows ARM64", os: windows-11-arm, target: aarch64-pc-windows-msvc, platform: windows-aarch64 }
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.optional }}
     env:
       PKG: llauncher-${{ needs.meta.outputs.version }}-${{ matrix.platform }}
     steps:
@@ -107,6 +106,21 @@ jobs:
       - name: 🔨 Build
         run: cargo build --locked --release --target ${{ matrix.target }}
 
+      - name: ✅ The binary starts (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          "target/${{ matrix.target }}/release/llauncher" --version | tee version.txt
+          grep -q "${{ needs.meta.outputs.version }}" version.txt
+
+      - name: ✅ The binary starts (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & "target/${{ matrix.target }}/release/llauncher.exe" --version | Tee-Object version.txt
+          if (-not (Select-String -Quiet -SimpleMatch "${{ needs.meta.outputs.version }}" version.txt)) {
+            throw "unexpected --version output"
+          }
+
       - name: 📦 Package (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -123,6 +137,7 @@ jobs:
           New-Item -ItemType Directory -Force $env:PKG | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/llauncher.exe" $env:PKG
           Copy-Item README.md, LICENSE, COMMONS-CLAUSE, NOTICE.md $env:PKG
+          Copy-Item assets/logo-256.png "$env:PKG/llauncher.png"
           Compress-Archive -Path $env:PKG -DestinationPath "$env:PKG.zip"
 
       - uses: actions/upload-artifact@v7
@@ -136,8 +151,9 @@ jobs:
   publish:
     name: 🚀 Publish
     needs: [meta, test, build]
-    # Publish when the tests and the required builds passed (the optional ARM64
-    # Windows build may fail without blocking the release).
+    # Publish when the tests passed and every platform package is in hand: the
+    # check below lists each one, so a missing build blocks the release instead
+    # of shipping a partial set.
     if: ${{ !cancelled() && needs.meta.result == 'success' && needs.test.result == 'success' }}
     runs-on: ubuntu-latest
     env:
@@ -155,7 +171,7 @@ jobs:
 
       - name: Check the required builds
         run: |
-          for p in linux-x86_64.tar.gz linux-aarch64.tar.gz windows-x86_64.zip; do
+          for p in linux-x86_64.tar.gz linux-aarch64.tar.gz windows-x86_64.zip windows-aarch64.zip; do
             f="dist/llauncher-$VERSION-$p"
             [ -f "$f" ] || { echo "::error::$f is missing; not publishing."; exit 1; }
           done

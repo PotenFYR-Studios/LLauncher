@@ -54,6 +54,17 @@ Manage profiles, graphics, components, builds, saves and updates from one window
    | 🪟 Windows ARM64 | `llauncher-<version>-windows-aarch64.zip` |
 
 2. Unpack it and start `llauncher` (`llauncher.exe` on Windows). On Linux, `llauncher --install-shortcut` adds it to the application menu.
+Every release carries all four packages, and none of them is optional: a build that fails, or whose binary does not start, blocks the release instead of shipping three quarters of it. Before a package is uploaded, CI runs the binary it just made (`--version`) on the same machine and architecture, so what you download is known to start.
+
+| Package | Runs on | Needs |
+| --- | --- | --- |
+| `linux-x86_64` | any x86_64 desktop | a desktop session (X11 or Wayland), OpenGL, and the usual desktop libraries (`libxkbcommon`, `libwayland-client`, `libX11`, `libfontconfig`): present on a normal install |
+| `linux-aarch64` | ARM64 desktops (Asahi, Snapdragon X Linux, servers) | the same, plus **FEX** for the game, because Proton runs an x86_64 `larp.exe` |
+| `windows-x86_64` | Windows 10/11 x86_64 | nothing beyond Windows itself (the MSVC runtime ships with it) |
+| `windows-aarch64` | Windows 11 on ARM | nothing beyond Windows; the x86_64 game runs through Windows' own emulation |
+
+The launcher itself is native on all four. Only the game stays x86_64.
+
 3. On the **Play** page, choose the game executable (`game_scarlett_master.exe`) if it isn't detected automatically.
 4. Pick a **Profile** preset, or let **Smart Tune** plan one for your GPU and display.
 5. When every pre-flight check is green, press **Play**.
