@@ -5,7 +5,70 @@ All notable changes to LLauncher are documented here. Format based on
 [SemVer](https://semver.org/). GitHub release notes are generated from
 Conventional Commits by `.github/scripts/changelog.sh`.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-13
+
+### Added
+
+- **Performance page.** Every recorded session in one place: a bar per session
+  (coloured by build, solid for a benchmark) scaled against your best, the
+  summary across all of them, the newest session and best result per build,
+  the last eight sessions with their settings, and what the tuner learned:
+  sessions it can use, what it left out and why, and the frame rate it plans
+  from with its uncertainty. The old rows in Library moved here.
+- **CSV export.** Writes the whole history (build, version, UTC time,
+  duration, average, slowest 5%, 99th percentile, samples, settings, exit,
+  benchmark flag) through the same native save dialog as the profile export.
+- **Themes.** Four palettes (Neon, Aurora, Ember, Graphite) picked in
+  Settings > Appearance and applied without a restart: the whole window,
+  including cards, chips, buttons, dialogs and the log, is painted from one
+  set of tokens instead of fixed colours. `Prefs::theme` was stored but never
+  read before; it is now the switch.
+- **Ambient light.** Three light pools orbit behind the window on separate
+  periods, with drifting motes, a faint parallax grid, two bands of light
+  crossing in opposite directions, a highlight running along the top bar's
+  rule, a sheen crossing the hero and a breathing wash behind the wordmark.
+  The page fades in after a navigation. Strength is the Settings > Appearance
+  slider (0 turns it off); motion stops with Animations and while the window
+  is hidden or minimized, so a hidden launcher still draws nothing.
+- **Own input controls.** `ui/controls.slint` replaces the std-widgets
+  ComboBox, LineEdit, Switch, Slider and CheckBox, which the Fluent style
+  painted square and grey and which ignored the palette. Same API, so the
+  pages only changed their import; the combo box list is a `PopupWindow`, so
+  it can leave the card it belongs to and still closes on an outside click.
+- **Window menu.** A `⋯` menu in the top bar for the things that are not a
+  page: show or hide the log, check for updates, reload everything, Settings,
+  Help and Quit. Closes on a click anywhere else.
+- **New mark.** The logo is now a hand-drawn "LL" monogram: two letters as
+  irregular marker strokes with an ink edge and a pencil underdraw, drawn by
+  `assets/logo-gen.py` and legible down to 96 px.
+- **Reproducible screenshots.** `LLAUNCHER_SNAPSHOT_PHASE=<0..1>` pins the
+  background light in the snapshot aid, so two runs differ only by that phase
+  and the frames can be compared or published deterministically.
+
+### Changed
+
+- The sidebar is grouped (Launch, Tune, Builds, System) with a lifted panel
+  and a lit active row; Video and Components now sit together, as do Library
+  and Saves.
+- Panels are opaque again: the ambient light stays behind the page and never
+  bleeds through a card, a tile or the sidebar. Depth comes from the shadow
+  and the border instead.
+- The hero is the one lit surface, so the focus is the game and the Play
+  button rather than a stack of equally weighted boxes.
+- Every colour now comes from the palette; no hardcoded hex left outside
+  `ui/theme.slint`. Two accessibility fixes came with it: text on a filled
+  accent uses `Theme.on-accent` (white on the pink accent was 3.1:1, below AA
+  for button-size text), and the faintest helper tone was lifted.
+
+### Fixed
+
+- An AMD APU whose iGPU name the driver does not resolve (the card comes back
+  named after the CPU) was classified as "GCN / older Radeon". It is now
+  classified by the Ryzen generation (RDNA 2, RDNA 3, or RDNA 3.5 for Ryzen
+  AI), shown as "Ryzen iGPU · RDNA 2 iGPU" rather than as an RX 6000 card,
+  and scored as the slow integrated part it is.
+- Intel names carrying `(TM)`/`(R)` now match the model table, and an
+  integrated "Arc Graphics" is no longer labelled as Alchemist.
 
 ## [0.1.1]
 

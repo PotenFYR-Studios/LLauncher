@@ -65,19 +65,21 @@ On Linux, the game runs through Proton via `umu-run`, using the same scripts and
 | | Feature | What it does |
 | --- | --- | --- |
 | 🎮 | **Launcher profile** | Your choices are applied at launch and take priority over `linux.env` and `settings.ini`, without editing those files. |
+| 🎨 | **Themes** | Four palettes (Neon, Aurora, Ember, Graphite) in Settings > Appearance. The whole window is painted from one set of tokens, so a switch is instant and nothing is left behind. |
+| ✨ | **A window that moves** | Light pools drift behind the page, with dust, a faint grid, a sheen across the hero and a highlight running under the top bar. Every control is drawn by the launcher itself: rounded fields, a switch that glides, a slider you can drag. |
 | 🧠 | **Smart Tune** | Detects your GPUs and displays, rates each GPU by model, and plans resolution, render scale, frame cap and frame generation for the goal you pick. It **learns your PC's real frame rate** from your sessions and benchmarks, and plans from that. |
 | 🎛️ | **Every option** | Every option the build supports, read from its own `settings.ini` comments. Searchable, and each value shows where it comes from. |
 | 📚 | **Library** | Add as many builds as you like from any GitHub repository, PortWatch or a local folder. Install, update, roll back, clone and build them. |
 | 🔀 | **Side by side** | Each build can share storage, keep its own caches, or be fully separate, so several builds can be installed and run at once. New builds keep their own caches by default, **split per build and per version**. |
 | 🧩 | **Components** | FSR, DLSS, Streamline, SDL3, OptiScaler, DittoSR and more: found on your PC or fetched from official sources in one click. |
 | 💾 | **Saves** | One shared save vault with automatic and scheduled backups, an optional second backup folder, plus restore, export and import. |
-| 📈 | **Performance** | Average and 5%-low fps for every session and build, plus a timed **benchmark** for fair comparisons. |
+| 📈 | **Performance** | A page of its own: every session on one chart, average and 5%-low fps per build, a timed **benchmark** for fair comparisons, a CSV export, and what Smart Tune has learned so far. |
 | 🩺 | **Crash reports** | Detects crashes from the exit code and the log (Proton often exits with code 0) and prepares a report ready to copy. |
 | 🔔 | **Notifications** | Desktop notifications for build updates, finished installs, crashes and a nearly full disk. |
 | 🔁 | **Resilient downloads** | Interrupted downloads resume where they stopped and retry automatically. |
 | 🛡️ | **Safety checks** | Never deletes the game, your saves or a running build. Detects games started outside the launcher and stops hung ones. |
 | 🧹 | **Cleanup** | Removes per-build shader caches, leftover data, broken installs and old downloads, manually or automatically. **Smart cleanup** keeps free space on the drive by clearing the caches you are least likely to need again. |
-| 🪶 | **Light footprint** | Polls once a second and draws nothing while hidden or minimized, and pauses update checks, PortWatch and cleanups while a game runs. |
+| 🪶 | **Light footprint** | Polls once a second and draws nothing while hidden or minimized (the background light stops too), and pauses update checks, PortWatch and cleanups while a game runs. |
 | 📤 | **Shareable profiles** | Export your launcher profile to a small JSON file and import someone else's. |
 
 ## ⚙️ How settings are applied
@@ -126,6 +128,14 @@ Detects every GPU and display, rates GPUs by model rather than memory size, and 
 </details>
 
 <details>
+<summary><b>📈 Performance</b>: what every session actually did</summary>
+
+Every finished session and benchmark lands here: a bar per session (coloured by build, solid for a benchmark) scaled against your best, the summary across all of them, the newest session and best result per build, the last eight sessions with the settings each ran with, and what the tuner learned from them (how many sessions it can use, what it left out and why, and the frame rate it plans from with its uncertainty).
+
+**Export CSV** writes the whole history as a table: build, version, UTC time, duration, average, slowest 5%, 99th percentile, samples, settings, exit and benchmark flag, ready for a spreadsheet or a bug report. **Benchmark** runs the active build for a fixed time and records it the same way.
+</details>
+
+<details>
 <summary><b>🎛️ Video</b>: every option, with a frame budget meter</summary>
 
 | Tab | Contents |
@@ -157,7 +167,7 @@ Detects every GPU and display, rates GPUs by model rather than memory size, and 
 | **Stop it** | stops a game of this build that runs outside the launcher |
 | **Benchmark** | runs the active build for a fixed time and records its frame rate |
 
-**Performance by build** records the time-weighted average fps, the slowest 5% of play time, the 99th percentile (so menus and loading screens don't count as the peak) and the settings of each session. Shader warm-up at the start is excluded. Installs and clones are refused when the drive lacks space.
+**Performance** lives on its own page (see the [tour](#-a-tour-of-the-launcher)): the time-weighted average fps, the slowest 5% of play time, the 99th percentile (so menus and loading screens don't count as the peak) and the settings of each session are recorded for every build. Shader warm-up at the start is excluded. Installs and clones are refused when the drive lacks space.
 
 <img src="docs/screenshots/library-builds.png" width="820" alt="Library">
 </details>
@@ -205,7 +215,7 @@ FSR, DLSS, Streamline, SDL3, OptiScaler, DittoSR and the MFG unlocker. **Find on
 
 | Tab | Contents |
 | --- | --- |
-| Launcher | launcher profile (export and import), file writing, per-build profiles, `linux.env`, appearance, tray, notifications, GitHub token |
+| Launcher | launcher profile (export and import), file writing, per-build profiles, `linux.env`, appearance (palette, background light, animations, interface scale), tray, notifications, GitHub token |
 | Accounts | separate data folders for different players |
 | Storage | sizes and free space, automatic cleanup, per-build storage, leftover data and broken installs |
 | Tools | shader translation, DXIL validation, pipeline warm-up, setup, log bundles |
@@ -331,12 +341,14 @@ flowchart TB
 
 | Layer | Folder | Responsibility |
 | --- | --- | --- |
-| Interface | `ui/` | Slint markup: theme, widgets, one file per page, the `Ui` global |
+| Interface | `ui/` | Slint markup: theme tokens, widgets, `controls.slint` (the launcher's own fields, switches, sliders, combo boxes), one file per page, the `Ui` global |
 | Bridge | `src/ui/` | fills the `Ui` models from `App`, turns callbacks into `App` calls |
 | Application | `src/app/` | state, navigation, background tasks, game sessions, every operation |
-| Core | `src/core/` | builds, library, launch, saves, processes, disk, fps statistics and the fps model; no UI code |
+| Core | `src/core/` | builds, library, launch, saves, processes, disk, fps statistics and the fps model, palettes (`theme.rs`), GPU classification; no UI code |
 
-Long-running work (downloads, extraction, shader runs, cleanups) happens in background tasks that stream log lines and progress back to the UI thread, so the window never freezes. The UI polls every 120 ms while it is on screen and once a second while hidden, when it also skips drawing and page rebuilds entirely.
+Long-running work (downloads, extraction, shader runs, cleanups) happens in background tasks that stream log lines and progress back to the UI thread, so the window never freezes. The UI polls every 120 ms while it is on screen and once a second while hidden, when it also skips drawing and page rebuilds entirely. One 30 ms clock drives the background light and the page fades; it does not run while the window is hidden, when animations are off, or when the background light is set to 0.
+
+**Screenshots for this file** are made by the launcher itself: `LLAUNCHER_SNAPSHOT=<dir>` renders every page to PNG and quits, `LLAUNCHER_SNAPSHOT_HEIGHT=<px>` renders taller pages, and `LLAUNCHER_SNAPSHOT_PHASE=<0..1>` pins the background light so two runs differ only by that phase.
 
 ## 🔨 Build from source
 

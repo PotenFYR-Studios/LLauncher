@@ -1,6 +1,6 @@
 [package]
 name = "llauncher"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 description = "LLauncher: a launcher for GTA VI PC builds (Larp, PortWatch-tracked projects and any GitHub repo): profiles, graphics, components, builds and updates"
 license-file = "LICENSE"
