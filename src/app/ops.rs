@@ -2408,7 +2408,7 @@ impl App {
     // Files, folders, dialogs
     // ------------------------------------------------------------------
 
-    /// Open a native file dialog on a worker thread; the answer arrives in `poll`.
+/// Open a native file dialog on a worker thread; the answer arrives in `poll`.
     pub fn pick(&mut self, pick: Pick) {
         if self.pick_rx.is_some() {
             return;
@@ -2443,6 +2443,11 @@ impl App {
                 Pick::ProfileExport => dialog.set_title("Export launcher profile").add_filter("LLauncher profile", &["json"]).set_file_name("llauncher-profile.json").save_file(),
                 Pick::ProfileImport => dialog.set_title("Import launcher profile").add_filter("LLauncher profile", &["json"]).pick_file(),
                 Pick::BackupCopyDir => dialog.set_title("Also copy save backups to").pick_folder(),
+                Pick::PerfExport => dialog
+                    .set_title("Export the performance history")
+                    .add_filter("CSV", &["csv"])
+                    .set_file_name("llauncher-performance.csv")
+                    .save_file(),
             };
             let _ = tx.send((pick, picked));
             waker();
@@ -2478,6 +2483,29 @@ impl App {
                 self.st.prefs.backup_copy_dir = path.display().to_string();
                 self.st.save_prefs();
                 self.toast(format!("Save backups are also copied to {}.", path.display()));
+            }
+            Pick::PerfExport => {
+                let mut csv = String::from("build,version,ended_utc,seconds,avg_fps,low_fps,p99_fps,samples,settings,exit,benchmark\n");
+                for x in &self.st.prefs.sessions {
+                    csv.push_str(&format!(
+                        "{},{},{},{},{:.1},{:.1},{:.1},{},{},{},{}\n",
+                        csv_field(&x.build_name),
+                        csv_field(&x.version),
+                        crate::core::perf::iso_utc(x.at),
+                        x.secs,
+                        x.avg,
+                        x.low,
+                        x.max,
+                        x.samples,
+                        csv_field(&x.settings),
+                        csv_field(&x.exit),
+                        if x.bench { 1 } else { 0 }
+                    ));
+                }
+                match util::write_text(&path, &csv) {
+                    Ok(()) => self.toast(format!("Exported {} session(s) to {}.", self.st.prefs.sessions.len(), path.display())),
+                    Err(err) => self.error = Some(("Could not write the file".into(), err.to_string())),
+                }
             }
         }
     }
@@ -2957,4 +2985,13 @@ fn copy_tree(from: &Path, to: &Path) -> Result<usize, String> {
         }
     }
     Ok(n)
+}
+
+/// Quote one CSV field when it holds a comma or a quote.
+fn csv_field(value: &str) -> String {
+    if value.contains([',', '"', '\n']) {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_string()
+    }
 }

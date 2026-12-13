@@ -27,8 +27,9 @@ pub const PAGES: &[(&str, &str, &[(&str, &str)])] = &[
     ("play", "Play", &[]),
     ("smart", "Smart Tune", &[]),
     ("video", "Video", &[("frames", "Frames & upscaling"), ("display", "Display & look"), ("all", "All options"), ("build", "Build options")]),
-    ("library", "Library", &[("builds", "Builds"), ("updates", "Updates"), ("portwatch", "PortWatch")]),
     ("components", "Components", &[]),
+    ("perf", "Performance", &[]),
+    ("library", "Library", &[("builds", "Builds"), ("updates", "Updates"), ("portwatch", "PortWatch")]),
     ("saves", "Saves", &[]),
     ("settings", "Settings", &[("launcher", "Launcher"), ("accounts", "Accounts"), ("storage", "Storage"), ("tools", "Tools")]),
     ("help", "Help", &[]),
@@ -287,6 +288,7 @@ pub enum Pick {
     ProfileExport,
     ProfileImport,
     BackupCopyDir,
+    PerfExport,
 }
 
 /// Requests for the window, carried out by the UI layer.
