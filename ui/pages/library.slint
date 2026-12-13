@@ -47,7 +47,7 @@ component ReleaseList inherits VerticalLayout {
 }
 
 component Builds inherits VerticalLayout {
-    spacing: 16px;
+    spacing: 20px;
     Card {
         title: "Installed builds";
         icon: Icon.package;
@@ -178,7 +178,7 @@ component Builds inherits VerticalLayout {
 }
 
 component Updates inherits VerticalLayout {
-    spacing: 16px;
+    spacing: 20px;
     Rectangle {
         border-radius: 14px;
         background: Theme.surface;
@@ -272,7 +272,7 @@ component Updates inherits VerticalLayout {
 }
 
 component PortWatch inherits VerticalLayout {
-    spacing: 16px;
+    spacing: 20px;
     Rectangle {
         border-radius: 14px;
         background: Theme.surface;
@@ -448,7 +448,7 @@ component PortWatch inherits VerticalLayout {
 }
 
 export component LibraryPage inherits VerticalLayout {
-    spacing: 16px;
+    spacing: 20px;
     if Ui.sub == "builds": Builds { }
     if Ui.sub == "updates": Updates { }
     if Ui.sub == "portwatch": PortWatch { }

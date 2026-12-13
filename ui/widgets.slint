@@ -47,7 +47,7 @@ export component Card inherits Rectangle {
     in property <string> subtitle;
     in property <string> icon;
     in property <color> accent: Theme.line;
-    in property <length> inner-spacing: 12px;
+    in property <length> inner-spacing: 14px;
     background: Theme.surface;
     border-radius: 12px;
     border-width: 1px;
@@ -177,8 +177,8 @@ export component StatTile inherits Rectangle {
     min-width: 120px;
     horizontal-stretch: 1;
     VerticalLayout {
-        padding: 12px;
-        spacing: 4px;
+        padding: 14px;
+        spacing: 5px;
         Text { text: root.label; font-size: 12px; color: Theme.muted; overflow: elide; }
         Text { text: root.value; font-size: 18px; font-weight: 600; color: root.tone == 8 || root.tone == 6 || root.tone == 7 ? Theme.text : Theme.tone(root.tone); overflow: elide; }
         if root.note != "": Text { text: root.note; font-size: 12px; color: Theme.faint; overflow: elide; }
@@ -232,10 +232,10 @@ export component KVList inherits Rectangle {
             VerticalLayout {
                 if i > 0: Rectangle { height: 1px; background: Theme.line; }
                 HorizontalLayout {
-                    padding-left: 14px;
-                    padding-right: 14px;
-                    padding-top: 8px;
-                    padding-bottom: 8px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-top: 9px;
+                    padding-bottom: 9px;
                     spacing: 14px;
                     VerticalLayout {
                         width: root.key-width;
@@ -377,11 +377,11 @@ export component OptRow inherits Rectangle {
     background: ta4.has-hover ? Theme.surface-2 : transparent;
     ta4 := TouchArea { }
     HorizontalLayout {
-        min-height: root.compact ? 44px : 54px;
-        padding-left: 10px;
+        min-height: root.compact ? 48px : 58px;
+        padding-left: 12px;
         padding-right: 8px;
-        padding-top: 8px;
-        padding-bottom: 8px;
+        padding-top: 10px;
+        padding-bottom: 10px;
         spacing: 14px;
         VerticalLayout {
             horizontal-stretch: 1;

@@ -41,6 +41,11 @@ Conventional Commits by `.github/scripts/changelog.sh`.
 - **New mark.** The logo is now a hand-drawn "LL" monogram: two letters as
   irregular marker strokes with an ink edge and a pencil underdraw, drawn by
   `assets/logo-gen.py` and legible down to 96 px.
+- **Every platform, guaranteed.** Each release ships Linux x86_64 and ARM64
+  and Windows x86_64 and ARM64; the Windows ARM64 build is no longer optional,
+  publishing is blocked if any of the four packages is missing, and CI starts
+  the binary it just built (`--version`) on the same machine before packaging,
+  so a package that cannot run is never published.
 - **Reproducible screenshots.** `LLAUNCHER_SNAPSHOT_PHASE=<0..1>` pins the
   background light in the snapshot aid, so two runs differ only by that phase
   and the frames can be compared or published deterministically.
@@ -55,6 +60,9 @@ Conventional Commits by `.github/scripts/changelog.sh`.
   and the border instead.
 - The hero is the one lit surface, so the focus is the game and the Play
   button rather than a stack of equally weighted boxes.
+- More room: 34 px page gutters, a 68 px top bar, 40 px nav rows, 22 px card
+  padding, a rule under the page header and one 20 px section rhythm across the
+  pages, so long settings lists and the two-column Play page can breathe.
 - Every colour now comes from the palette; no hardcoded hex left outside
   `ui/theme.slint`. Two accessibility fixes came with it: text on a filled
   accent uses `Theme.on-accent` (white on the pink accent was 3.1:1, below AA

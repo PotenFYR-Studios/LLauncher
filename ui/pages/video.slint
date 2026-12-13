@@ -17,7 +17,7 @@ component ProfileBanner inherits Banner {
 }
 
 component Groups inherits VerticalLayout {
-    spacing: 16px;
+    spacing: 20px;
     for g in Ui.opt-groups: Card {
         title: g.title;
         subtitle: g.note;
@@ -31,7 +31,7 @@ component Groups inherits VerticalLayout {
 }
 
 component Frames inherits VerticalLayout {
-    spacing: 16px;
+    spacing: 20px;
     Card {
         title: "Budget meter";
         icon: Icon.gauge;
@@ -57,7 +57,7 @@ component Frames inherits VerticalLayout {
 }
 
 component Display inherits VerticalLayout {
-    spacing: 16px;
+    spacing: 20px;
     Card {
         title: "Displays";
         icon: Icon.monitor;
@@ -72,7 +72,7 @@ component Display inherits VerticalLayout {
 }
 
 component AllOptions inherits VerticalLayout {
-    spacing: 16px;
+    spacing: 20px;
     if !Ui.has-settings: Banner {
         icon: Icon.warning;
         tone: 2;
@@ -127,7 +127,7 @@ component AllOptions inherits VerticalLayout {
 }
 
 component BuildOptions inherits VerticalLayout {
-    spacing: 16px;
+    spacing: 20px;
     if !Ui.has-schema: Banner {
         icon: Icon.sliders-horizontal;
         tone: 2;
@@ -153,7 +153,7 @@ component BuildOptions inherits VerticalLayout {
 }
 
 export component VideoPage inherits VerticalLayout {
-    spacing: 16px;
+    spacing: 20px;
     if Ui.sub != "build": ProfileBanner { }
     if Ui.sub == "frames": Frames { }
     if Ui.sub == "display": Display { }

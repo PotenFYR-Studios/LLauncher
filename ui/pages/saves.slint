@@ -6,7 +6,7 @@ import { ActionBar, FileList } from "../parts.slint";
 import { Ui } from "../data.slint";
 
 export component SavesPage inherits VerticalLayout {
-    spacing: 16px;
+    spacing: 20px;
     if Ui.game-running: Banner { icon: Icon.warning; tone: 2; text: "The game is running. Close it before switching folders or restoring."; }
     Rectangle {
         border-radius: 14px;

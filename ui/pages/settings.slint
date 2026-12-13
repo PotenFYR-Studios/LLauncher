@@ -6,7 +6,7 @@ import { ActionBar, FileList } from "../parts.slint";
 import { Ui } from "../data.slint";
 
 component Launcher inherits VerticalLayout {
-    spacing: 16px;
+    spacing: 20px;
     Card {
         title: "Launcher profile";
         icon: Icon.sliders-horizontal;
@@ -209,7 +209,7 @@ component Launcher inherits VerticalLayout {
 }
 
 component Accounts inherits VerticalLayout {
-    spacing: 16px;
+    spacing: 20px;
     Card {
         title: "Active account";
         icon: Icon.user-circle;
@@ -266,7 +266,7 @@ component Accounts inherits VerticalLayout {
 }
 
 component Storage inherits VerticalLayout {
-    spacing: 16px;
+    spacing: 20px;
     Card {
         title: "Storage";
         icon: Icon.hard-drives;
@@ -324,7 +324,7 @@ component Storage inherits VerticalLayout {
 }
 
 component Tools inherits VerticalLayout {
-    spacing: 16px;
+    spacing: 20px;
     Card {
         title: "Shaders";
         icon: Icon.cube;
@@ -371,7 +371,7 @@ component Tools inherits VerticalLayout {
 }
 
 export component SettingsPage inherits VerticalLayout {
-    spacing: 16px;
+    spacing: 20px;
     if Ui.sub == "launcher": Launcher { }
     if Ui.sub == "accounts": Accounts { }
     if Ui.sub == "storage": Storage { }

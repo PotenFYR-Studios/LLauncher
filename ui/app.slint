@@ -106,7 +106,7 @@ component NavItem inherits Rectangle {
     in property <NavEntry> entry;
     in property <bool> active;
     callback clicked;
-    height: 38px;
+    height: 40px;
     border-radius: 10px;
     background: active ? Theme.accent.with-alpha(0.14) : (ta1.has-hover ? Theme.surface-2.with-alpha(0.7) : transparent);
     // A soft halo under the active row, so the accent reads as light, not paint.
@@ -154,7 +154,7 @@ component NavItem inherits Rectangle {
 
 component Sidebar inherits Rectangle {
     in property <float> phase: 0;
-    width: 236px;
+    width: 244px;
     background: Theme.sidebar;
     drop-shadow-blur: 28px;
     drop-shadow-color: Theme.shade;
@@ -166,9 +166,9 @@ component Sidebar inherits Rectangle {
     }
     Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line.with-alpha(0.7); }
     VerticalLayout {
-        padding: 12px;
-        padding-top: 16px;
-        spacing: 3px;
+        padding: 14px;
+        padding-top: 18px;
+        spacing: 4px;
         // Wordmark
         HorizontalLayout {
             padding-left: 4px;
@@ -198,7 +198,7 @@ component Sidebar inherits Rectangle {
                 font-size: 10.5px;
                 font-weight: 800;
                 color: Theme.muted;
-                height: i == 0 ? 20px : 34px;
+                height: i == 0 ? 24px : 38px;
                 vertical-alignment: bottom;
             }
             NavItem {
@@ -248,7 +248,7 @@ component PlayButton inherits Rectangle {
 
 component TopBar inherits Rectangle {
     in-out property <bool> menu-open;
-    height: 64px;
+    height: 68px;
     background: transparent;
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line.with-alpha(0.8); }
     // A highlight running along the rule, so the chrome moves too.
@@ -260,8 +260,8 @@ component TopBar inherits Rectangle {
         background: @linear-gradient(90deg, transparent 0%, Theme.accent.with-alpha(0.65) 50%, transparent 100%);
     }
     HorizontalLayout {
-        padding-left: 28px;
-        padding-right: 20px;
+        padding-left: 32px;
+        padding-right: 22px;
         spacing: 10px;
         Text { text: Ui.page-title; font-size: 19px; font-weight: 800; color: Theme.text; vertical-alignment: center; }
         Rectangle { horizontal-stretch: 1; }
@@ -367,7 +367,7 @@ component ShellMenu inherits Rectangle {
 }
 
 component LogPanel inherits Rectangle {
-    height: Ui.show-log ? 190px : 0px;
+    height: Ui.show-log ? 200px : 0px;
     visible: Ui.show-log;
     background: Theme.well;
     callback to-end();
@@ -400,7 +400,7 @@ component LogPanel inherits Rectangle {
 }
 
 component StatusBar inherits Rectangle {
-    height: 34px;
+    height: 36px;
     background: Theme.sidebar;
     Rectangle { height: 1px; y: 0; background: Theme.line; }
     HorizontalLayout {
@@ -538,11 +538,11 @@ export component MainWindow inherits Window {
                 vertical-stretch: 1;
                 VerticalLayout {
                     alignment: start;
-                    padding-left: 30px;
-                    padding-right: 30px;
-                    padding-top: 18px;
-                    padding-bottom: 40px;
-                    spacing: 16px;
+                    padding-left: 34px;
+                    padding-right: 34px;
+                    padding-top: 22px;
+                    padding-bottom: 48px;
+                    spacing: 20px;
                     // Page fade-in (Ui.enter ramps from 0 after a navigation).
                     opacity: Ui.enter;
                     if Ui.page-subtitle != "" || Ui.subtabs.length > 0: HorizontalLayout {
@@ -560,6 +560,12 @@ export component MainWindow inherits Window {
                             vertical-alignment: center;
                             horizontal-stretch: 1;
                         }
+                    }
+                    // A hairline under the page header, so the page reads as
+                    // header, then body, instead of one long column.
+                    if Ui.page-subtitle != "": Rectangle {
+                        height: 1px;
+                        background: Theme.line;
                     }
                     if Ui.unavailable: Banner {
                         icon: Icon.warning;
@@ -596,7 +602,7 @@ export component MainWindow inherits Window {
     ShellMenu {
         open: root.menu-open;
         x: parent.width - self.width - 22px;
-        y: 60px;
+        y: 64px;
         close => { root.menu-open = false; }
     }
 
