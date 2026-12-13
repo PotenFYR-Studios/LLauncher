@@ -1,4 +1,4 @@
-import { ComboBox, LineEdit, Slider, SpinBox } from "std-widgets.slint";
+import { ComboBox, LineEdit, Slider } from "../controls.slint";
 import { Theme } from "../theme.slint";
 import { Icon } from "../icons.slint";
 import { Card, Btn, ChipView, ChipRow, KVList, IconText, Muted, Mono, Banner, Toggle, Label, Divider } from "../widgets.slint";
@@ -81,9 +81,51 @@ component Launcher inherits VerticalLayout {
         KVList { items: Ui.env-lines; key-width: 260px; }
     }
     Card {
-        title: "Appearance & behaviour";
+        title: "Appearance";
         icon: Icon.paint-brush;
-        Toggle { text: "Animations"; hint: "Transitions and moving highlights."; checked: Ui.animations; toggled(v) => { Ui.act("pref", v ? "animations=1" : "animations=0"); } }
+        subtitle: "One palette and one accent for the whole window. Also used by the tray and the dialogs.";
+        HorizontalLayout {
+            spacing: 10px;
+            for t in Ui.themes: Rectangle {
+                horizontal-stretch: 1;
+                height: 76px;
+                border-radius: 11px;
+                background: t.active ? Theme.accent.with-alpha(0.12) : Theme.surface-2.with-alpha(0.6);
+                border-width: 1px;
+                border-color: t.active ? Theme.accent : Theme.line;
+                animate background { duration: Theme.animate ? 130ms : 0ms; }
+                VerticalLayout {
+                    padding: 11px;
+                    spacing: 5px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle { width: 12px; height: 12px; border-radius: 6px; background: t.swatch; }
+                        Text { text: t.label; font-size: 13px; font-weight: 700; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                        if t.active: IconText { text: Icon.check; font-size: 13px; color: Theme.accent; }
+                    }
+                    Muted { text: t.note; font-size: 11.5px; }
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { Ui.act("theme", t.id); } }
+            }
+        }
+        Toggle { text: "Animations"; hint: "Transitions, hover glides and the moving background."; checked: Ui.animations; toggled(v) => { Ui.act("pref", v ? "animations=1" : "animations=0"); } }
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Label { text: "Background light"; }
+                Muted { text: "Strength of the moving glow behind the window. 0 turns it off."; }
+            }
+            Slider {
+                width: 200px;
+                minimum: 0;
+                maximum: 1.5;
+                value: Ui.effects;
+                released(v) => { Ui.text-changed("effects", v); }
+            }
+            Text { text: Math.round(Ui.effects * 10) / 10 + "×"; width: 44px; color: Theme.text-dim; vertical-alignment: center; }
+        }
         HorizontalLayout {
             spacing: 12px;
             VerticalLayout {
@@ -112,7 +154,7 @@ component Launcher inherits VerticalLayout {
                 Label { text: "GitHub token"; }
                 Muted { text: "Optional; raises GitHub's limit of 60 requests an hour. Press Enter to save."; }
             }
-            LineEdit { width: 300px; input-type: password; text <=> Ui.github-token; accepted(t) => { Ui.text-changed("github-token", t); } }
+            LineEdit { width: 300px; password: true; text <=> Ui.github-token; accepted(t) => { Ui.text-changed("github-token", t); } }
         }
     }
     Card {
@@ -295,7 +337,7 @@ component Tools inherits VerticalLayout {
         HorizontalLayout {
             spacing: 10px;
             Label { text: "Worker threads"; color: Theme.muted; font-size: 12px; }
-            SpinBox { width: 120px; minimum: 1; maximum: 64; value: Ui.shader-jobs; edited(v) => { Ui.text-changed("shader-jobs", v); } }
+            LineEdit { width: 100px; text: Ui.shader-jobs; accepted(v) => { Ui.text-changed("shader-jobs", v); } }
             Muted { text: "of " + Ui.threads + " logical cores"; horizontal-stretch: 1; }
         }
         HorizontalLayout {

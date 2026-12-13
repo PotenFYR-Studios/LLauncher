@@ -72,6 +72,11 @@ pub struct Bridge {
     pub built_where: String,
     pub log_len: usize,
     pub log_key: String,
+    /// Palette + motion settings currently in the window ("theme|anim|effects").
+    pub look: String,
+    /// Background light phase (0..1) and page fade-in progress (0..1).
+    pub phase: f32,
+    pub enter: f32,
 }
 
 /// Timer period while the window is on screen, and while it is hidden.
@@ -100,6 +105,9 @@ pub fn run(autostart: bool, snapshot: Option<std::path::PathBuf>) -> Result<(), 
         built_where: String::new(),
         log_len: 0,
         log_key: String::new(),
+        look: String::new(),
+        phase: 0.0,
+        enter: 1.0,
     }));
 
     actions::connect(&window, &bridge);
@@ -145,6 +153,39 @@ pub fn run(autostart: bool, snapshot: Option<std::path::PathBuf>) -> Result<(), 
                         let _ = slint::quit_event_loop();
                     }
                 }
+            }
+        });
+    }
+
+    // Ambient light and the page fade-in. Two property writes per tick, and
+    // nothing at all while the window is hidden or motion is off.
+    // LLAUNCHER_SNAPSHOT_PHASE=<0..1> pins the background light, so two runs
+    // of the snapshot aid produce frames that differ only by the phase.
+    let pinned_phase = std::env::var("LLAUNCHER_SNAPSHOT_PHASE").ok().and_then(|v| v.parse::<f32>().ok());
+    if let Some(p) = pinned_phase {
+        window.global::<Ui>().set_phase(p.clamp(0.0, 1.0));
+    }
+    let ambience = slint::Timer::default();
+    {
+        let weak = window.as_weak();
+        let bridge = bridge.clone();
+        ambience.start(slint::TimerMode::Repeated, Duration::from_millis(33), move || {
+            let Some(window) = weak.upgrade() else { return };
+            let Ok(mut b) = bridge.try_borrow_mut() else { return };
+            if !window.window().is_visible() || window.window().is_minimized() {
+                return;
+            }
+            let ui = window.global::<Ui>();
+            if b.enter < 1.0 {
+                b.enter = if b.app.st.prefs.animations { (b.enter + 0.12).min(1.0) } else { 1.0 };
+                ui.set_enter(b.enter);
+            }
+            if let Some(p) = pinned_phase {
+                b.phase = p;
+                ui.set_phase(p);
+            } else if b.app.st.prefs.animations && b.app.st.prefs.effects > 0.0 {
+                b.phase = (b.phase + 0.005) % 1.0;
+                ui.set_phase(b.phase);
             }
         });
     }

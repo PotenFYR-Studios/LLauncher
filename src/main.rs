@@ -12,7 +12,7 @@ mod ui;
 
 pub use crate::core::{
     buildcfg, builds, cleanup, components, desktop, envcfg, hardware, help, icon, launch, library, platform, portwatch, presets,
-    procs, profile, saves, settings, smart, state, util,
+    procs, profile, saves, settings, smart, state, theme, util,
 };
 
 use std::path::PathBuf;

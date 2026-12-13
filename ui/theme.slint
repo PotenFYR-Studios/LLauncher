@@ -1,4 +1,8 @@
 // Palette, type scale and shared data types.
+//
+// The colours are written from Rust (src/core/theme.rs, applied in
+// src/ui/view.rs), so a palette switch is a few property writes. The values
+// here are the Neon palette, so the window looks right before the first sync.
 
 import "../assets/fonts/Inter-Medium.ttf";
 import "../assets/fonts/Inter-Bold.ttf";
@@ -9,30 +13,35 @@ import "../assets/fonts/Phosphor-Regular.ttf";
 // 0 muted · 1 good · 2 warn · 3 bad · 4 accent · 5 info (blue) · 8 text.
 // One accent, one supporting blue; everything else is neutral (6 and 7 render as muted).
 export global Theme {
-    out property <color> bg: #0c0d11;
-    out property <color> sidebar: #101116;
-    out property <color> surface: #15161c;
-    out property <color> surface-2: #1a1c23;
-    out property <color> surface-3: #21242d;
-    out property <color> hover: #262a34;
-    out property <color> line: #24272f;
-    out property <color> line-strong: #33363f;
-    out property <color> text: #eceef2;
-    out property <color> text-dim: #b3b7c2;
-    out property <color> muted: #868b97;
-    out property <color> faint: #5d616c;
-    out property <color> accent: #ff4f8b;
-    out property <color> accent-2: #ff4f8b;
-    out property <color> cyan: #7cb8ff;
-    out property <color> violet: #9b7bff;
-    out property <color> orange: #ffa24a;
-    out property <color> good: #3ddc97;
-    out property <color> warn: #ffbf47;
-    out property <color> bad: #ff5470;
+    in-out property <color> bg: #0c0d11;
+    in-out property <color> sidebar: #101116;
+    in-out property <color> surface: #15161c;
+    in-out property <color> surface-2: #1a1c23;
+    in-out property <color> surface-3: #21242d;
+    in-out property <color> hover: #262a34;
+    in-out property <color> line: #24272f;
+    in-out property <color> line-strong: #33363f;
+    in-out property <color> text: #eceef2;
+    in-out property <color> text-dim: #b3b7c2;
+    in-out property <color> muted: #868b97;
+    in-out property <color> faint: #5d616c;
+    in-out property <color> accent: #ff4f8b;
+    in-out property <color> cyan: #7cb8ff;
+    in-out property <color> violet: #9b7bff;
+    in-out property <color> orange: #ffa24a;
+    in-out property <color> good: #3ddc97;
+    in-out property <color> warn: #ffbf47;
+    in-out property <color> bad: #ff5470;
+    // Inset wells (log, resolved env, code) and text drawn on a filled accent.
+    in-out property <color> well: #06070c;
+    in-out property <color> on-accent: #ffffff;
+    in-out property <color> shade: #00000099;
     out property <length> radius: 10px;
     out property <length> radius-sm: 7px;
     out property <length> pad: 20px;
-    in property <bool> animate: true;
+    in-out property <bool> animate: true;
+    // Strength of the moving background light, 0..1.5.
+    in-out property <float> effects: 1.0;
     out property <string> icon-font: "Phosphor";
 
     public pure function tone(t: int) -> color {
@@ -52,9 +61,14 @@ export struct Stat { label: string, value: string, tone: int, note: string }
 // it like a chip (Theme.tone); hint: a second line under the key.
 export struct KV { key: string, value: string, mono: bool, note: string, tone: int, hint: string }
 export struct ProfileRow { label: string, var: string, value: string }
-export struct NavEntry { id: string, label: string, icon: string, badge: string, badge-tone: int, enabled: bool }
+// group: the sidebar section an entry belongs to (empty = no heading).
+export struct NavEntry { id: string, label: string, icon: string, badge: string, badge-tone: int, enabled: bool, group: string }
 export struct SubTab { id: string, label: string, enabled: bool }
 export struct LogLine { text: string, tone: int }
+// One bar of the frame-rate history: value is 0..1 of the best session.
+export struct PerfBar { value: float, tone: int, label: string, bench: bool }
+// A palette offered in Settings > Appearance.
+export struct ThemeCard { id: string, label: string, note: string, swatch: color, active: bool }
 
 // One option row. kind: 0 choice, 1 on/off, 2 free text/number.
 export struct Opt {

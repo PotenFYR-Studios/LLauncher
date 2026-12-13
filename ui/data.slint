@@ -1,7 +1,7 @@
 // Everything the pages show, filled in by Rust (src/ui/view.rs), and every
 // action they can take. Pages only read from here and call back into it.
 
-import { Chip, Stat, KV, ProfileRow, Opt, OptGroup, NavEntry, SubTab, LogLine } from "theme.slint";
+import { Chip, Stat, KV, ProfileRow, Opt, OptGroup, NavEntry, SubTab, LogLine, ThemeCard, PerfBar } from "theme.slint";
 
 export struct Action { label: string, icon: string, action: string, arg: string, kind: int, enabled: bool }
 export struct Link { label: string, url: string }
@@ -107,6 +107,14 @@ export global Ui {
     in property <[Rec]> recs;
     in property <int> recs-pending;
     in property <bool> smart-can-apply;
+
+    // ---- performance
+    in property <[Stat]> perf-stats;
+    in property <[PerfBar]> perf-bars;
+    in property <[Chip]> perf-legend;
+    in property <[KV]> perf-model;
+    in property <string> perf-caption;
+    in property <string> perf-empty;
 
     // ---- video
     in property <string> budget-verdict;
@@ -236,8 +244,15 @@ export global Ui {
     in-out property <string> export-path;
     in-out property <string> import-path;
 
+    // ---- motion: the window's own animation state (src/ui/mod.rs)
+    // phase: 0..1 loop for the background light; enter: 0..1 page fade-in.
+    in property <float> phase: 0;
+    in property <float> enter: 1;
+
     // ---- settings
     in property <bool> animations;
+    in property <float> effects;
+    in property <[ThemeCard]> themes;
     in property <float> ui-scale;
     in property <bool> auto-check;
     in property <bool> pass-game-arg;
@@ -266,7 +281,7 @@ export global Ui {
     in property <[FileRow]> storage;
     in property <[FileRow]> shader-caches;
     in property <string> shader-game-dir;
-    in property <int> shader-jobs;
+    in property <string> shader-jobs;
     in property <int> threads;
 
     // ---- help

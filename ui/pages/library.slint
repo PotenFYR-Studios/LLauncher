@@ -1,4 +1,5 @@
-import { LineEdit, TextEdit, ComboBox, Switch, CheckBox } from "std-widgets.slint";
+import { TextEdit } from "std-widgets.slint";
+import { LineEdit, ComboBox, Switch, CheckBox } from "../controls.slint";
 import { Theme, Chip } from "../theme.slint";
 import { Icon } from "../icons.slint";
 import { Card, Btn, ChipView, ChipRow, KVList, Meter, IconText, Muted, Mono, Banner, StatRow, Toggle, Divider, Label } from "../widgets.slint";
@@ -94,26 +95,6 @@ component Builds inherits VerticalLayout {
             }
         }
         ActionBar { actions: Ui.library-actions; small: false; }
-    }
-    if Ui.perf-builds.length > 0: Card {
-        title: "Performance by build";
-        icon: Icon.gauge;
-        subtitle: "From larp's own frame reports while you play (the first minute of warm-up is left out). Time-weighted average, the slowest 5% of play time, the 99th percentile as max, and the settings in use.";
-        FileList { rows: Ui.perf-builds; icon: Icon.gauge; }
-        Label { text: "Recent sessions"; font-weight: 600; }
-        FileList { rows: Ui.perf-sessions; icon: Icon.clock; }
-        HorizontalLayout {
-            alignment: start;
-            spacing: 8px;
-            Btn { text: Ui.bench-label; icon: Icon.gauge; small: true; kind: 4; enabled: !Ui.game-running; clicked => { Ui.act("benchmark", ""); } }
-            Btn { text: "Clear history"; icon: Icon.trash; small: true; kind: 2; clicked => { Ui.act("perf-clear", ""); } }
-        }
-    }
-    if Ui.perf-builds.length == 0: Card {
-        title: "Performance by build";
-        icon: Icon.gauge;
-        subtitle: "Play a build (or run a benchmark) and its frame rate shows up here, so builds and settings can be compared.";
-        HorizontalLayout { alignment: start; Btn { text: Ui.bench-label; icon: Icon.gauge; small: true; kind: 4; enabled: !Ui.game-running; clicked => { Ui.act("benchmark", ""); } } }
     }
     Card {
         title: "Add a source";
@@ -296,7 +277,7 @@ component PortWatch inherits VerticalLayout {
         border-radius: 14px;
         background: Theme.surface;
         border-width: 1px;
-        border-color: Ui.pw-error != "" ? #ff547066 : Theme.line;
+        border-color: Ui.pw-error != "" ? Theme.bad.with-alpha(0.4) : Theme.line;
         VerticalLayout {
             padding: 20px;
             spacing: 10px;

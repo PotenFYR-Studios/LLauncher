@@ -156,6 +156,11 @@ pub fn act(app: &mut App, window: &MainWindow, action: &str, arg: &str) {
                 set_pref(app, key, on);
             }
         }
+        "theme" => {
+            app.st.prefs.theme = arg.to_string();
+            app.st.save_prefs();
+        }
+        "quit" => app.quit(),
 
         // ---- play
         "preset" => {
@@ -358,6 +363,7 @@ pub fn act(app: &mut App, window: &MainWindow, action: &str, arg: &str) {
         ),
         "start-side" => app.start_side(arg),
         "stop-external" => app.stop_external(arg),
+        "perf-export" => app.pick(Pick::PerfExport),
         "benchmark" => app.start_benchmark(),
         "profile-share" => app.pick(Pick::ProfileExport),
         "profile-import" => app.pick(Pick::ProfileImport),
@@ -988,6 +994,12 @@ fn text_changed(app: &mut App, field: &str, value: &str) {
                 app.st.prefs.ui_scale = (v * 20.0).round() / 20.0;
                 app.st.save_prefs();
                 app.toast_tone("Interface scale saved; it applies at the next start.", 5);
+            }
+        }
+        "effects" => {
+            if let Ok(v) = value.parse::<f32>() {
+                app.st.prefs.effects = (v.clamp(0.0, 1.5) * 10.0).round() / 10.0;
+                app.st.save_prefs();
             }
         }
         "shader-jobs" => {

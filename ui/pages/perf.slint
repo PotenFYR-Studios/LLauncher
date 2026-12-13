@@ -1,0 +1,108 @@
+// Performance: what the recorded sessions measured, and what the tuner learned
+// from them.
+
+import { Theme } from "../theme.slint";
+import { Icon } from "../icons.slint";
+import { Card, Btn, StatRow, ChipRow, Muted, Label, KVList } from "../widgets.slint";
+import { FileList } from "../parts.slint";
+import { Ui } from "../data.slint";
+
+export component PerfPage inherits VerticalLayout {
+    spacing: 16px;
+    // Fixed, so the bars can size themselves against it.
+    property <length> chart-h: 140px;
+
+    if Ui.perf-empty != "": Card {
+        title: "No sessions yet";
+        icon: Icon.wave-sine;
+        subtitle: Ui.perf-empty;
+        HorizontalLayout {
+            alignment: start;
+            Btn {
+                text: Ui.bench-label;
+                icon: Icon.gauge;
+                kind: 4;
+                enabled: !Ui.game-running;
+                clicked => { Ui.act("benchmark", ""); }
+            }
+        }
+    }
+
+    if Ui.perf-empty == "": VerticalLayout {
+        spacing: 16px;
+        StatRow { stats: Ui.perf-stats; }
+
+        Card {
+            title: "Frame rate by session";
+            icon: Icon.wave-sine;
+            subtitle: Ui.perf-caption;
+            Rectangle {
+                height: root.chart-h;
+                // The baseline the bars grow from.
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.line-strong;
+                }
+                HorizontalLayout {
+                    spacing: 4px;
+                    for b in Ui.perf-bars: VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: end;
+                        spacing: 3px;
+                        Rectangle {
+                            height: max(4px, (root.chart-h - 16px) * b.value);
+                            border-radius: 5px;
+                            background: Theme.tone(b.tone).with-alpha(b.bench ? 1.0 : 0.5);
+                            drop-shadow-blur: b.bench ? 12px : 0px;
+                            drop-shadow-color: Theme.tone(b.tone).with-alpha(0.35);
+                        }
+                        Text {
+                            text: b.label;
+                            font-size: 9px;
+                            color: Theme.faint;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+            ChipRow { chips: Ui.perf-legend; }
+        }
+
+        Card {
+            title: "By build";
+            icon: Icon.gauge;
+            subtitle: "The newest session of each build, with the best that build ever did.";
+            FileList { rows: Ui.perf-builds; icon: Icon.gauge; }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                Btn {
+                    text: Ui.bench-label;
+                    icon: Icon.gauge;
+                    small: true;
+                    kind: 4;
+                    enabled: !Ui.game-running;
+                    clicked => { Ui.act("benchmark", ""); }
+                }
+                Btn { text: "Export CSV"; icon: Icon.export; small: true; kind: 2; clicked => { Ui.act("perf-export", ""); } }
+                Btn { text: "Clear history"; icon: Icon.trash; small: true; kind: 2; clicked => { Ui.act("perf-clear", ""); } }
+            }
+        }
+
+        Card {
+            title: "Recent sessions";
+            icon: Icon.clock;
+            subtitle: "Newest first. The settings column is what the session ran with.";
+            FileList { rows: Ui.perf-sessions; icon: Icon.clock; }
+        }
+
+        Card {
+            title: "What Smart Tune learned";
+            icon: Icon.sparkle;
+            subtitle: "Sessions that are honest about what the card can do. Smart Tune plans from these instead of the model table.";
+            KVList { items: Ui.perf-model; key-width: 150px; }
+        }
+    }
+}

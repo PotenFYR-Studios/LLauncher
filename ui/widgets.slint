@@ -1,7 +1,8 @@
 // Reusable building blocks: cards, buttons, chips, stats, meters and option rows.
 
-import { ComboBox, LineEdit, Switch } from "std-widgets.slint";
+import { ComboBox, LineEdit, Switch } from "controls.slint";
 import { Theme, Chip, Stat, KV, Opt, SubTab } from "theme.slint";
+import { Ui } from "data.slint";
 import { Icon } from "icons.slint";
 
 export component IconText inherits Text {
@@ -40,6 +41,7 @@ export component Heading inherits Text {
 }
 
 // A rounded panel. `title` is optional; `accent` tints the border.
+// Opaque: the ambient light lives behind the page, never through the panels.
 export component Card inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
@@ -47,7 +49,7 @@ export component Card inherits Rectangle {
     in property <color> accent: Theme.line;
     in property <length> inner-spacing: 12px;
     background: Theme.surface;
-    border-radius: Theme.radius;
+    border-radius: 12px;
     border-width: 1px;
     border-color: accent;
     VerticalLayout {
@@ -83,12 +85,12 @@ export component Btn inherits Rectangle {
     opacity: root.enabled ? 1.0 : 0.42;
     property <bool> hot: ta1.has-hover && root.enabled;
     background: kind == 1 ? (hot ? Theme.accent.brighter(0.12) : Theme.accent)
-        : kind == 3 ? (hot ? #ff547033 : #ff54701a)
-        : kind == 4 ? (hot ? #ff4f8b40 : #ff4f8b22)
+        : kind == 3 ? (hot ? Theme.bad.with-alpha(0.2) : Theme.bad.with-alpha(0.1))
+        : kind == 4 ? (hot ? Theme.accent.with-alpha(0.26) : Theme.accent.with-alpha(0.13))
         : kind == 2 ? (hot ? Theme.hover : transparent)
         : (hot ? Theme.hover : Theme.surface-3);
     border-width: kind == 1 || kind == 2 ? 0px : 1px;
-    border-color: kind == 3 ? #ff547055 : kind == 4 ? #ff4f8b55 : (hot ? Theme.line-strong : Theme.line);
+    border-color: kind == 3 ? Theme.bad.with-alpha(0.35) : kind == 4 ? Theme.accent.with-alpha(0.35) : (hot ? Theme.line-strong : Theme.line);
     animate background { duration: Theme.animate ? 120ms : 0ms; }
     lay := HorizontalLayout {
         padding-left: root.small ? 10px : root.big ? 26px : 14px;
@@ -98,13 +100,13 @@ export component Btn inherits Rectangle {
         if root.icon != "": IconText {
             text: root.icon;
             font-size: root.big ? 20px : root.small ? 13px : 15px;
-            color: kind == 1 ? #ffffff : kind == 3 ? Theme.bad : kind == 4 ? Theme.accent : Theme.text-dim;
+            color: kind == 1 ? Theme.on-accent : kind == 3 ? Theme.bad : kind == 4 ? Theme.accent : Theme.text-dim;
         }
         if root.text != "": Text {
             text: root.text;
             font-size: root.big ? 16px : root.small ? 12.5px : 13px;
             font-weight: kind == 1 ? 700 : 600;
-            color: kind == 1 ? #ffffff : kind == 3 ? Theme.bad : kind == 4 ? Theme.accent : Theme.text;
+            color: kind == 1 ? Theme.on-accent : kind == 3 ? Theme.bad : kind == 4 ? Theme.accent : Theme.text;
             vertical-alignment: center;
         }
     }
@@ -159,6 +161,8 @@ export component Dot inherits Rectangle {
     height: 8px;
     border-radius: 4px;
     background: Theme.tone(tone);
+    // Driven by the window's own clock (Ui.phase), so nothing runs on its own.
+    opacity: root.pulse ? 0.5 + 0.5 * abs(sin(Ui.phase * 360deg)) : 1.0;
 }
 
 export component StatTile inherits Rectangle {
@@ -207,7 +211,8 @@ export component Meter inherits Rectangle {
         text: root.text;
         font-size: 12px;
         font-weight: 700;
-        color: #ffffff;
+        // Every tone colour is light enough that white text on it fails AA.
+        color: Theme.on-accent;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -219,13 +224,13 @@ export component KVList inherits Rectangle {
     border-radius: 10px;
     border-width: 1px;
     border-color: Theme.line;
-    background: Theme.surface-2.transparentize(0.4);
+    background: Theme.surface-2;
     clip: true;
     VerticalLayout {
         for kv[i] in root.items: Rectangle {
-            background: mod(i, 2) == 1 ? Theme.surface-2.transparentize(0.55) : transparent;
+            background: mod(i, 2) == 1 ? Theme.surface-3.transparentize(0.5) : transparent;
             VerticalLayout {
-                if i > 0: Rectangle { height: 1px; background: Theme.line.transparentize(0.35); }
+                if i > 0: Rectangle { height: 1px; background: Theme.line; }
                 HorizontalLayout {
                     padding-left: 14px;
                     padding-right: 14px;
@@ -247,7 +252,7 @@ export component KVList inherits Rectangle {
                             alignment: start;
                             if kv.mono: Rectangle {
                                 border-radius: 6px;
-                                background: Theme.surface-3.transparentize(0.3);
+                                background: Theme.surface-3;
                                 horizontal-stretch: 0;
                                 HorizontalLayout {
                                     padding-left: 7px;

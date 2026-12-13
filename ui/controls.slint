@@ -1,0 +1,282 @@
+// Input controls, drawn with the window's own palette.
+//
+// These replace the std-widgets ComboBox / LineEdit / Switch / Slider /
+// CheckBox, which are painted by the Fluent style: square, grey, and the one
+// part of the window that ignored the theme. Same API where it is used, so
+// pages swap the import and nothing else.
+//
+// The ComboBox popup is a PopupWindow, the same mechanism the std one uses, so
+// the list can leave the card it belongs to and still closes on an outside
+// click.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icon } from "icons.slint";
+
+// The rounded face shared by the text field and the combo box.
+component Field inherits Rectangle {
+    in property <bool> open: false;
+    in property <bool> focused: false;
+    in property <bool> enabled: true;
+    property <bool> hot: fa.has-hover;
+    height: 32px;
+    border-radius: 9px;
+    background: !enabled ? Theme.surface : (open ? Theme.surface-3 : (hot ? Theme.hover : Theme.surface-3));
+    border-width: 1px;
+    border-color: focused || open ? Theme.accent : (hot ? Theme.line-strong : Theme.line);
+    animate background { duration: Theme.animate ? 120ms : 0ms; }
+    animate border-color { duration: Theme.animate ? 140ms : 0ms; }
+    fa := TouchArea { mouse-cursor: root.enabled ? text : default; }
+}
+
+export component LineEdit inherits Field {
+    in-out property <string> text;
+    in property <string> placeholder-text;
+    in property <bool> password: false;
+    callback edited(string);
+    callback accepted(string);
+    min-width: 90px;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        ti := TextInput {
+            text <=> root.text;
+            single-line: true;
+            input-type: root.password ? InputType.password : InputType.text;
+            color: root.enabled ? Theme.text : Theme.muted;
+            font-size: 13px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            edited => { root.edited(self.text); }
+            accepted => { root.accepted(self.text); }
+        }
+    }
+    focused: ti.has-focus;
+    if root.text == "" && !ti.has-focus && root.placeholder-text != "": Text {
+        x: 11px;
+        y: 0;
+        width: parent.width - 22px;
+        height: parent.height;
+        text: root.placeholder-text;
+        color: Theme.faint;
+        font-size: 13px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component ComboBox inherits Field {
+    in property <[string]> model;
+    in-out property <int> current-index: 0;
+    callback selected(string);
+    // Mirrors the popup so the face can light up while the list is open.
+    open: popup.is-open;
+    min-width: 110px;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 9px;
+        spacing: 6px;
+        Text {
+            text: root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : "";
+            color: root.enabled ? Theme.text : Theme.muted;
+            font-size: 13px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        Text {
+            text: Icon.caret-down;
+            font-family: Theme.icon-font;
+            font-size: 12px;
+            color: root.open ? Theme.accent : Theme.muted;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { popup.show(); }
+    }
+
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 6px;
+        width: max(root.width, 170px);
+        height: min(root.model.length, 8) * 32px + 10px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.surface-2;
+            border-radius: 11px;
+            border-width: 1px;
+            border-color: Theme.line-strong;
+            drop-shadow-blur: 26px;
+            drop-shadow-color: Theme.shade;
+            ScrollView {
+                VerticalLayout {
+                    padding: 5px;
+                    spacing: 1px;
+                    for v[i] in root.model: Rectangle {
+                        height: 32px;
+                        border-radius: 7px;
+                        background: i == root.current-index ? Theme.accent.with-alpha(0.14) : (hot ? Theme.hover : transparent);
+                        property <bool> hot: wrap.has-hover;
+                        HorizontalLayout {
+                            padding-left: 9px;
+                            padding-right: 9px;
+                            spacing: 8px;
+                            Text {
+                                text: v;
+                                color: i == root.current-index ? Theme.text : Theme.text-dim;
+                                font-weight: i == root.current-index ? 700 : 500;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+                            if i == root.current-index: Text {
+                                text: Icon.check;
+                                font-family: Theme.icon-font;
+                                font-size: 12px;
+                                color: Theme.accent;
+                                vertical-alignment: center;
+                            }
+                        }
+                        wrap := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.current-index = i;
+                                popup.close();
+                                root.selected(v);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component Switch inherits Rectangle {
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    width: 40px;
+    height: 22px;
+    border-radius: 11px;
+    background: !enabled ? Theme.surface-3 : (checked ? Theme.accent : Theme.surface-3);
+    border-width: 1px;
+    border-color: checked ? Theme.accent : Theme.line-strong;
+    animate background { duration: Theme.animate ? 150ms : 0ms; }
+    Rectangle {
+        width: 16px;
+        height: 16px;
+        y: 2px;
+        x: root.checked ? root.width - self.width - 3px : 3px;
+        border-radius: 8px;
+        background: root.checked ? Theme.on-accent : Theme.text-dim;
+        animate x { duration: Theme.animate ? 150ms : 0ms; easing: ease-out; }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+export component Slider inherits Rectangle {
+    in property <float> minimum: 0;
+    in property <float> maximum: 1;
+    in-out property <float> value: 0;
+    in property <bool> enabled: true;
+    callback released(float);
+    height: 26px;
+    property <float> fraction: root.maximum > root.minimum
+        ? clamp((root.value - root.minimum) / (root.maximum - root.minimum), 0, 1)
+        : 0;
+    property <length> knob: 16px;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 5px;
+        border-radius: 3px;
+        background: Theme.surface-3;
+        border-width: 1px;
+        border-color: Theme.line;
+    }
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 5px;
+        width: max(2px, parent.width * root.fraction);
+        border-radius: 3px;
+        background: Theme.accent;
+    }
+    Rectangle {
+        width: root.knob;
+        height: root.knob;
+        x: max(0px, (parent.width - self.width) * root.fraction);
+        y: (parent.height - self.height) / 2;
+        border-radius: self.width / 2;
+        background: Theme.text;
+        border-width: 2px;
+        border-color: Theme.accent;
+        drop-shadow-blur: 10px;
+        drop-shadow-color: Theme.accent.with-alpha(0.35);
+        animate x { duration: Theme.animate ? 80ms : 0ms; }
+    }
+    // Value under a pointer x, so dragging and clicking share one rule.
+    public function value-at(x: length) -> float {
+        root.minimum + (root.maximum - root.minimum) * clamp((x - root.knob / 2) / max(1px, root.width - root.knob), 0, 1)
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        moved => { if (self.pressed) { root.value = root.value-at(self.mouse-x); } }
+        clicked => {
+            root.value = root.value-at(self.mouse-x);
+            root.released(root.value);
+        }
+    }
+}
+
+export component CheckBox inherits HorizontalLayout {
+    in property <string> text;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    height: 24px;
+    spacing: 9px;
+    Rectangle {
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        background: !root.enabled ? Theme.surface-3 : (root.checked ? Theme.accent : Theme.surface-3);
+        border-width: 1px;
+        border-color: root.checked ? Theme.accent : Theme.line-strong;
+        animate background { duration: Theme.animate ? 130ms : 0ms; }
+        if root.checked: Text {
+            text: Icon.check;
+            font-family: Theme.icon-font;
+            font-size: 12px;
+            color: Theme.on-accent;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    Text {
+        text: root.text;
+        font-size: 13px;
+        color: root.enabled ? Theme.text : Theme.muted;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}

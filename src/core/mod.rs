@@ -26,5 +26,6 @@ pub mod saves;
 pub mod settings;
 pub mod smart;
 pub mod state;
+pub mod theme;
 pub mod tray;
 pub mod util;

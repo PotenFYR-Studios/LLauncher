@@ -7,8 +7,8 @@ use slint::{ComponentHandle, ModelRc, SharedString};
 use super::*;
 use crate::app::{options::OptView, App, PAGES};
 use crate::core::{
-    builds, cleanup, components, help, icon, launch, library::{InstallKind, Layout, Origin}, platform::Os, portwatch, presets,
-    procs, saves, smart, state, util,
+    builds, cleanup, components, help, icon, launch, learn, library::{InstallKind, Layout, Origin}, platform::Os, portwatch, presets,
+    procs, saves, smart, state, theme, util,
 };
 
 // Tones, as in theme.slint.
@@ -51,6 +51,39 @@ fn path_text(p: &std::path::Path) -> String {
     procs::home_relative(p)
 }
 
+fn color(v: u32) -> slint::Color {
+    slint::Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
+/// Write the active palette and the motion settings into the Slint theme.
+pub fn apply_look(window: &MainWindow, prefs: &state::Prefs) {
+    let p = crate::core::theme::find(&prefs.theme);
+    let t = window.global::<Theme>();
+    t.set_bg(color(p.bg));
+    t.set_sidebar(color(p.sidebar));
+    t.set_surface(color(p.surface));
+    t.set_surface_2(color(p.surface_2));
+    t.set_surface_3(color(p.surface_3));
+    t.set_hover(color(p.hover));
+    t.set_line(color(p.line));
+    t.set_line_strong(color(p.line_strong));
+    t.set_text(color(p.text));
+    t.set_text_dim(color(p.text_dim));
+    t.set_muted(color(p.muted));
+    t.set_faint(color(p.faint));
+    t.set_accent(color(p.accent));
+    t.set_cyan(color(p.cyan));
+    t.set_violet(color(p.violet));
+    t.set_orange(color(p.orange));
+    t.set_good(color(p.good));
+    t.set_warn(color(p.warn));
+    t.set_bad(color(p.bad));
+    t.set_well(color(p.well));
+    t.set_on_accent(color(p.on_accent));
+    t.set_animate(prefs.animations);
+    t.set_effects(prefs.effects.clamp(0.0, 1.5));
+}
+
 /// Push everything that changed to the window.
 pub fn sync(window: &MainWindow, b: &mut Bridge) {
     chrome(window, b);
@@ -59,6 +92,11 @@ pub fn sync(window: &MainWindow, b: &mut Bridge) {
     let every = if b.app.lively() { 2.0 } else { 5.0 };
     let stale = b.built_at.map(|t| t.elapsed().as_secs_f32() > every).unwrap_or(true);
     if b.dirty || stale || here != b.built_where {
+        if here != b.built_where {
+            // Fade the new page in (src/ui/mod.rs ramps it back to 1).
+            b.enter = 0.0;
+            window.global::<Ui>().set_enter(0.0);
+        }
         b.dirty = false;
         b.built_at = Some(Instant::now());
         b.built_where = here;
@@ -71,6 +109,12 @@ pub fn sync(window: &MainWindow, b: &mut Bridge) {
 // ----------------------------------------------------------------------
 
 fn chrome(window: &MainWindow, b: &mut Bridge) {
+    // One string compare per tick; the palette is only written when it changed.
+    let look = format!("{}|{}|{:.2}", b.app.st.prefs.theme, b.app.st.prefs.animations, b.app.st.prefs.effects);
+    if b.look != look {
+        apply_look(window, &b.app.st.prefs);
+        b.look = look;
+    }
     let ui = window.global::<Ui>();
     let app = &b.app;
     let lists = &mut b.lists;
@@ -81,6 +125,7 @@ fn chrome(window: &MainWindow, b: &mut Bridge) {
     let nav_icon = |id: &str| match id {
         "play" => icon::PLAY_CIRCLE,
         "smart" => icon::SPARKLE,
+        "perf" => icon::GAUGE,
         "video" => icon::MONITOR_PLAY,
         "library" => icon::BOOKS,
         "components" => icon::PUZZLE_PIECE,
@@ -97,10 +142,28 @@ fn chrome(window: &MainWindow, b: &mut Bridge) {
                 "components" if missing > 0 && !app.comp_status.is_empty() => (missing.to_string(), CYAN),
                 _ => (String::new(), MUTED),
             };
-            NavEntry { id: s(id), label: s(label), icon: s(nav_icon(id)), badge: s(badge), badge_tone: tone, enabled: true }
+            let group = match *id {
+                "play" | "smart" => "Launch",
+                "video" | "components" | "perf" => "Tune",
+                "library" | "saves" => "Builds",
+                _ => "System",
+            };
+            NavEntry { id: s(id), label: s(label), icon: s(nav_icon(id)), badge: s(badge), badge_tone: tone, enabled: true, group: s(group) }
         })
         .collect();
     ui.set_nav(lists.list("nav", nav));
+    let themes: Vec<ThemeCard> = theme::PALETTES
+        .iter()
+        .map(|p| ThemeCard {
+            id: s(p.id),
+            label: s(p.label),
+            note: s(p.note),
+            swatch: color(p.accent),
+            active: p.id == app.st.prefs.theme,
+        })
+        .collect();
+    ui.set_themes(lists.list("themes", themes));
+    ui.set_effects(app.st.prefs.effects.clamp(0.0, 1.5));
     ui.set_page(s(&app.page));
     ui.set_sub(s(&app.sub));
     let subs: Vec<SubTab> = PAGES
@@ -271,6 +334,7 @@ fn page_title(app: &App) -> (&'static str, &'static str) {
     match (app.page.as_str(), app.sub.as_str()) {
         ("play", _) => ("Play", "Pre-flight, profile and launch."),
         ("smart", _) => ("Smart Tune", "Settings planned for this PC's render GPU and display."),
+        ("perf", _) => ("Performance", "What every build and setting actually did on this PC."),
         ("video", "frames") => ("Frames & upscaling", "What renders, how it is upscaled and how many frames are generated."),
         ("video", "display") => ("Display & look", "Output size, window mode, HDR and the look of the picture."),
         ("video", "all") => ("All options", "Every option in settings.ini, with where its value comes from."),
@@ -385,6 +449,7 @@ fn page(window: &MainWindow, b: &mut Bridge) {
     match page.as_str() {
         "play" => play(&ui, b),
         "smart" => smart_page(&ui, b),
+        "perf" => perf_page(&ui, b),
         "video" => video(&ui, b),
         "library" => match b.app.sub.as_str() {
             "updates" => updates(&ui, b),
@@ -575,7 +640,7 @@ fn smart_page(ui: &Ui, b: &mut Bridge) {
     let gpus: Vec<GpuRow> = profiles
         .iter()
         .map(|g| {
-            let mut chips = vec![chip(g.arch.label(), MUTED), chip(format!("{} GB", g.vram_mb / 1024), MUTED)];
+            let mut chips = vec![chip(g.arch_label(), MUTED), chip(format!("{} GB", g.vram_mb / 1024), MUTED)];
             if !g.discrete {
                 chips.push(chip("integrated", MUTED));
             }
@@ -835,6 +900,148 @@ fn video(ui: &Ui, b: &mut Bridge) {
     }
 }
 
+// ----------------------------------------------------------------------
+// Performance: what the sessions actually measured
+// ----------------------------------------------------------------------
+
+/// A stable colour per build, so a bar and its legend chip always match.
+fn build_tone(build: &str) -> i32 {
+    const TONES: [i32; 5] = [ACCENT, CYAN, VIOLET, ORANGE, GOOD];
+    let sum: usize = build.bytes().map(|b| b as usize).sum();
+    TONES[sum % TONES.len()]
+}
+
+fn perf_page(ui: &Ui, b: &mut Bridge) {
+    let app = &b.app;
+    let lists = &mut b.lists;
+    let now = util::now_secs();
+    ui.set_bench_label(s(format!(
+        "Benchmark the active build ({})",
+        util::duration_text(app.st.prefs.bench_secs.clamp(30, 1800) as u64)
+    )));
+    let sessions = app.st.prefs.sessions.clone();
+    let mut seen = std::collections::HashSet::new();
+    let mut prow = Vec::new();
+    for ses in sessions.iter().rev() {
+        if !seen.insert(ses.build_id.clone()) {
+            continue;
+        }
+        let all: Vec<&crate::core::perf::Session> = sessions.iter().filter(|x| x.build_id == ses.build_id).collect();
+        let best = all.iter().map(|x| x.avg).fold(0.0f32, f32::max);
+        prow.push(FileRow {
+            name: s(format!("{} {}", ses.build_name, ses.version)),
+            size: s(format!("{:.0} fps", ses.avg)),
+            info: s(format!(
+                "Last: {:.0} avg · {:.0} low · {:.0} max · {}. Best of {} session(s): {:.0} avg.",
+                ses.avg, ses.low, ses.max, ses.settings, all.len(), best
+            )),
+            path: s(""),
+            actions: lists.list(&format!("perf-b:{}", ses.build_id), vec![]),
+        });
+    }
+    let srows: Vec<FileRow> = sessions
+        .iter()
+        .rev()
+        .take(8)
+        .map(|x| FileRow {
+            name: s(format!(
+                "{}{} · {} · {}",
+                x.build_name,
+                if x.bench { " · benchmark" } else { "" },
+                util::age_text(now.saturating_sub(x.at)),
+                util::duration_text(x.secs)
+            )),
+            size: s(format!("{:.0} / {:.0} fps", x.avg, x.low)),
+            info: s(if x.exit == "ok" { x.settings.clone() } else { format!("{} · ended: {}", x.settings, x.exit) }),
+            path: s(""),
+            actions: lists.list(&format!("perf-s:{}", x.at), vec![]),
+        })
+        .collect();
+    ui.set_perf_builds(lists.list("perf-builds", prow));
+    ui.set_perf_sessions(lists.list("perf-sessions", srows));
+
+    // ---- the whole history at a glance
+    let played: u64 = sessions.iter().map(|x| x.secs).sum();
+    let weighted: f32 = sessions.iter().map(|x| x.secs as f32).sum();
+    let avg = if weighted > 0.0 {
+        sessions.iter().map(|x| x.avg * x.secs as f32).sum::<f32>() / weighted
+    } else {
+        0.0
+    };
+    let low = sessions.iter().map(|x| x.low).fold(f32::MAX, f32::min);
+    let best = sessions.iter().max_by(|a, b| a.avg.partial_cmp(&b.avg).unwrap_or(std::cmp::Ordering::Equal));
+    let mut stats = vec![
+        stat("Sessions", sessions.len().to_string(), TEXT, util::duration_text(played)),
+        stat("Average", format!("{:.0} fps", avg), GOOD, "time-weighted"),
+        stat("Slowest 5%", if sessions.is_empty() { "—".into() } else { format!("{low:.0} fps") }, WARN, "worst session"),
+    ];
+    if let Some(best) = best {
+        stats.push(stat("Best build", best.build_name.clone(), ACCENT, format!("{:.0} fps", best.avg)));
+    }
+    ui.set_perf_stats(lists.list("perf-stats", stats));
+
+    // Bars for the last 24 sessions, newest at the right, scaled to the best.
+    let top = sessions.iter().map(|x| x.avg).fold(0.0f32, f32::max).max(1.0);
+    let recent: Vec<&crate::core::perf::Session> = sessions.iter().rev().take(24).collect();
+    let bars: Vec<PerfBar> = recent
+        .iter()
+        .rev()
+        .map(|x| PerfBar {
+            value: (x.avg / top).clamp(0.06, 1.0),
+            tone: if x.bench { GOOD } else { build_tone(&x.build_id) },
+            label: s(format!("{:.0}", x.avg)),
+            bench: x.bench,
+        })
+        .collect();
+    ui.set_perf_bars(lists.list("perf-bars", bars));
+
+    let mut named: Vec<(String, i32)> = Vec::new();
+    for x in &recent {
+        if !named.iter().any(|(n, _)| *n == x.build_name) {
+            named.push((x.build_name.clone(), build_tone(&x.build_id)));
+        }
+    }
+    let mut legend: Vec<Chip> = named.into_iter().map(|(n, t)| chip(n, t)).collect();
+    legend.push(chip("benchmark", GOOD));
+    ui.set_perf_legend(lists.list("perf-legend", legend));
+    ui.set_perf_caption(s(if sessions.is_empty() {
+        "Play a build, or run a timed benchmark, and the frame rate of every session lands here.".to_string()
+    } else {
+        let n = recent.len();
+        format!("The last {n} session(s), oldest first, as average fps against the best of them ({top:.0} fps). Benchmarks are solid; free play is faded.")
+    }));
+    ui.set_perf_empty(s(if sessions.is_empty() {
+        "No sessions recorded yet. Play for a couple of minutes, or run a benchmark from the Library, and this page fills in."
+    } else {
+        ""
+    }));
+
+    // ---- what the learner has to work with
+    let score = smart::render_gpu(&app.hw, &app.st.prefs.render_gpu).map(|g| g.score as f64).unwrap_or(100.0);
+    let usable = learn::observations(&sessions, now).len();
+    let mut model = vec![
+        kv("Sessions used", format!("{usable} of {}", sessions.len()), false),
+        kv(
+            "Left out",
+            format!("{} (capped, crashed, under 90 s or unreadable settings)", sessions.len().saturating_sub(usable)),
+            false,
+        ),
+        kv("Recency", "30-day half-life; benchmarks count double", false),
+    ];
+    match learn::Learned::from_sessions(&sessions, score, now) {
+        Some(l) => {
+            // 1440p at FSR quality, no generation: the shape of a normal plan.
+            let mpx = 2560.0 * 0.667 * 1440.0 * 0.667 / 1e6;
+            let sd = l.model.uncertainty(mpx, 1);
+            let p = l.model.predict(mpx, 1, app.st.library.active.as_deref());
+            model.push(kv("Plans from", format!("{:.0} fps at 1440p quality (±{:.0}%)", p.fps, (sd.exp() - 1.0) * 100.0), false));
+            model.push(kv("Builds known", l.model.offsets.len().to_string(), false));
+        }
+        None => model.push(kv("Plans from", "the GPU model table, until a session is recorded", false)),
+    }
+    ui.set_perf_model(lists.list("perf-model", model));
+}
+
 fn library(ui: &Ui, b: &mut Bridge) {
     b.app.prune_library();
     let app = &mut b.app;
@@ -960,49 +1167,6 @@ fn library(ui: &Ui, b: &mut Bridge) {
         });
     }
     ui.set_installs(lists.list("installs", rows));
-
-    // Performance by build: the newest session of each build, then history.
-    let now = util::now_secs();
-    let sessions = app.st.prefs.sessions.clone();
-    let mut seen = std::collections::HashSet::new();
-    let mut prow = Vec::new();
-    for ses in sessions.iter().rev() {
-        if !seen.insert(ses.build_id.clone()) {
-            continue;
-        }
-        let all: Vec<&crate::core::perf::Session> = sessions.iter().filter(|x| x.build_id == ses.build_id).collect();
-        let best = all.iter().map(|x| x.avg).fold(0.0f32, f32::max);
-        prow.push(FileRow {
-            name: s(format!("{} {}", ses.build_name, ses.version)),
-            size: s(format!("{:.0} fps", ses.avg)),
-            info: s(format!(
-                "Last: {:.0} avg · {:.0} low · {:.0} max · {}. Best of {} session(s): {:.0} avg.",
-                ses.avg, ses.low, ses.max, ses.settings, all.len(), best
-            )),
-            path: s(""),
-            actions: lists.list(&format!("perf-b:{}", ses.build_id), vec![]),
-        });
-    }
-    let srows: Vec<FileRow> = sessions
-        .iter()
-        .rev()
-        .take(8)
-        .map(|x| FileRow {
-            name: s(format!(
-                "{}{} · {} · {}",
-                x.build_name,
-                if x.bench { " · benchmark" } else { "" },
-                util::age_text(now.saturating_sub(x.at)),
-                util::duration_text(x.secs)
-            )),
-            size: s(format!("{:.0} / {:.0} fps", x.avg, x.low)),
-            info: s(if x.exit == "ok" { x.settings.clone() } else { format!("{} · ended: {}", x.settings, x.exit) }),
-            path: s(""),
-            actions: lists.list(&format!("perf-s:{}", x.at), vec![]),
-        })
-        .collect();
-    ui.set_perf_builds(lists.list("perf-builds", prow));
-    ui.set_perf_sessions(lists.list("perf-sessions", srows));
 
     let sources = app.st.library.sources.clone();
     let mut srows = Vec::new();
@@ -1900,7 +2064,7 @@ fn settings(ui: &Ui, b: &mut Bridge) {
         "tools" => {
             let dir = app.st.game_exe().and_then(|p| p.parent().map(|p| p.to_path_buf()));
             ui.set_shader_game_dir(s(dir.map(|d| path_text(&d)).unwrap_or_else(|| "choose the game on the Play page first".into())));
-            ui.set_shader_jobs(app.shader_jobs as i32);
+            ui.set_shader_jobs(s(app.shader_jobs.to_string()));
             ui.set_threads(app.hw.threads as i32);
         }
         _ => {

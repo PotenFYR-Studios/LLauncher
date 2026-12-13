@@ -1,23 +1,34 @@
-import { ComboBox, LineEdit } from "std-widgets.slint";
+import { ComboBox, LineEdit } from "../controls.slint";
 import { Theme } from "../theme.slint";
 import { Icon } from "../icons.slint";
 import { Card, Btn, Banner, ChipView, StatRow, KVList, OptList, IconText, Muted, Mono, Label } from "../widgets.slint";
 import { Ui } from "../data.slint";
 
 component Hero inherits Rectangle {
-    border-radius: Theme.radius;
-    background: Theme.surface;
+    border-radius: 14px;
+    // The hero is the one lit surface on the page: an accent wash into the
+    // card colour, so it reads as the focus instead of another box.
+    background: @linear-gradient(118deg, Theme.accent.with-alpha(0.20) 0%, Theme.surface.with-alpha(0.94) 44%, Theme.surface-2.with-alpha(0.92) 100%);
     border-width: 1px;
-    border-color: Theme.line;
+    border-color: Theme.accent.with-alpha(0.3);
+    drop-shadow-blur: 40px;
+    drop-shadow-color: Theme.accent.with-alpha(0.15);
+    clip: true;
+    // A sheen that crosses the panel, so the hero breathes with the window.
+    Rectangle {
+        width: 320px;
+        x: (Ui.phase * 2.6 - 0.5) * root.width;
+        background: @linear-gradient(90deg, transparent 0%, Theme.text.with-alpha(0.045) 50%, transparent 100%);
+    }
     HorizontalLayout {
-        padding: 24px;
+        padding: 26px;
         spacing: 24px;
         VerticalLayout {
             horizontal-stretch: 1;
             spacing: 6px;
-            Text { text: "Grand Theft Auto VI"; font-size: 28px; font-weight: 700; color: Theme.text; }
-            Text { text: Ui.hero-line; font-size: 13px; color: Theme.muted; overflow: elide; }
-            Rectangle { height: 10px; }
+            Text { text: "Grand Theft Auto VI"; font-size: 30px; font-weight: 800; color: Theme.text; }
+            Text { text: Ui.hero-line; font-size: 13px; color: Theme.text-dim; overflow: elide; }
+            Rectangle { height: 12px; }
             StatRow { stats: Ui.hero-stats; }
         }
         VerticalLayout {
@@ -26,16 +37,18 @@ component Hero inherits Rectangle {
             Rectangle {
                 width: 200px;
                 height: 56px;
-                border-radius: 10px;
+                border-radius: 13px;
                 property <bool> hot: ta1.has-hover;
                 background: Ui.game-running ? (hot ? Theme.bad.brighter(0.1) : Theme.bad)
                     : Ui.can-play ? (hot ? Theme.accent.brighter(0.12) : Theme.accent) : Theme.surface-3;
+                drop-shadow-blur: Ui.can-play || Ui.game-running ? 26px : 0px;
+                drop-shadow-color: (Ui.game-running ? Theme.bad : Theme.accent).with-alpha(0.45);
                 animate background { duration: Theme.animate ? 120ms : 0ms; }
                 HorizontalLayout {
                     alignment: center;
                     spacing: 10px;
-                    Text { text: Ui.game-running ? Icon.stop : Icon.play; font-family: Theme.icon-font; color: #ffffff; font-size: 22px; vertical-alignment: center; }
-                    Text { text: Ui.game-running ? "Stop" : "Play"; color: #ffffff; font-size: 18px; font-weight: 700; vertical-alignment: center; }
+                    Text { text: Ui.game-running ? Icon.stop : Icon.play; font-family: Theme.icon-font; color: Theme.on-accent; font-size: 22px; vertical-alignment: center; }
+                    Text { text: Ui.game-running ? "Stop" : "Play"; color: Theme.on-accent; font-size: 18px; font-weight: 700; vertical-alignment: center; }
                 }
                 ta1 := TouchArea { mouse-cursor: pointer; clicked => { Ui.act(Ui.game-running ? "stop-game" : "play", ""); } }
             }
@@ -201,7 +214,7 @@ export component PlayPage inherits VerticalLayout {
                 Btn { text: "Copy"; icon: Icon.copy; small: true; kind: 2; clicked => { Ui.copy(Ui.resolved-env); } }
             }
             Rectangle {
-                background: #06070c;
+                background: Theme.well;
                 border-radius: 8px;
                 VerticalLayout {
                     padding: 10px;
