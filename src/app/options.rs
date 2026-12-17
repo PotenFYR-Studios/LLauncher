@@ -41,6 +41,7 @@ pub const ENV_OPTIONS: &[EnvOption] = &[
     EnvOption { var: "LARP_FRAME_GENERATOR", label: "Frame generator", desc: "What generates the frames: DLSS, FSR, MVFG (the layer's own: any card, up to 6x) or DittoSR's.", values: &["default", "dlss", "fsr", "mvfg", "ditto"], kind: 0 },
     EnvOption { var: "LARP_HDR", label: "HDR10 output", desc: "HDR output on an HDR display.", values: &["default", "off", "on"], kind: 0 },
     EnvOption { var: "LARP_PROMPTS", label: "Button prompts", desc: "auto follows the last input device, so touching the keyboard swaps pad icons for key caps. Pin it to your pad.", values: &["auto", "xbox", "playstation", "keys"], kind: 0 },
+    EnvOption { var: "LARP_HIDE_PAD_CURSOR", label: "Hide cursor with controller", desc: "Hides the mouse pointer while you play with a controller.", values: &["0", "1"], kind: 1 },
     EnvOption { var: "LARP_CONTROLS", label: "Controls", desc: "pad locks out mouse and keyboard; mnk keeps both active.", values: &["auto", "pad", "mnk"], kind: 0 },
     EnvOption { var: "LARP_DISPLAY_MODE", label: "Window mode", desc: "Borderless is the friendliest for alt-tab and a second monitor.", values: &["borderless", "fullscreen", "window"], kind: 0 },
     EnvOption { var: "LARP_FRAME_RATE", label: "Frame-rate cap", desc: "The base rate the frame generator multiplies.", values: &["default", "30", "40", "60", "120", "240"], kind: 0 },
@@ -158,7 +159,16 @@ impl App {
     /// The value a launch uses for a variable (launcher > linux.env > settings.ini).
     pub fn effective(&self, var: &str) -> Option<String> {
         let key = self.ini_key_for(var);
-        profile::resolve(&self.st.prefs.overrides, &self.env, &self.catalog, var, key.as_deref()).value
+        let value = profile::resolve(&self.st.prefs.overrides, &self.env, &self.catalog, var, key.as_deref()).value?;
+        if let Some(key) = key.as_deref()
+            && let Some(opt) = self.catalog.get(key)
+            && !opt.values.is_empty()
+            && !value.eq_ignore_ascii_case("default")
+            && !opt.values.iter().any(|v| v.eq_ignore_ascii_case(&value))
+        {
+            return None;
+        }
+        Some(value)
     }
 
     /// Value of a settings.ini option as the launch will see it.
@@ -243,7 +253,7 @@ impl App {
         let opt = self.catalog.get(key)?;
         let var = opt.env_var().filter(|v| !FILE_ONLY_VARS.contains(&v.as_str()));
         let mut values = opt.values.clone();
-        let (value, source, enabled, reason) = match &var {
+        let (mut value, mut source, enabled, reason) = match &var {
             Some(var) => {
                 let r = profile::resolve(&self.st.prefs.overrides, &self.env, &self.catalog, var, Some(key));
                 let supported = self.caps.supports(var);
@@ -261,8 +271,18 @@ impl App {
                 String::new(),
             ),
         };
+        // A value saved for another fork (e.g. MVFG on a build without it) is
+        // not applied at launch; show the build's own default instead of a
+        // stale selection.
+        if !values.is_empty()
+            && !value.eq_ignore_ascii_case("default")
+            && !values.iter().any(|v| v.eq_ignore_ascii_case(&value))
+        {
+            value = "default".into();
+            source = Source::Default;
+        }
         // A free-text option (a path, a number) has no list: keep it a text field.
-        if !values.is_empty() && !value.is_empty() && !values.contains(&value) {
+        if !values.is_empty() && !value.is_empty() && !values.iter().any(|v| v.eq_ignore_ascii_case(&value)) {
             values.insert(0, value.clone());
         }
         let kind = if values.is_empty() { 2 } else if toggle_kind(&values) { 1 } else { 0 };

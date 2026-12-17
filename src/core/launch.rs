@@ -1,7 +1,7 @@
 //! Turning the chosen profile into a real command line, plus the pre-flight
 //! checks shown before a launch.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::envcfg::EnvFile;
 use crate::platform::{self, Os};
@@ -475,6 +475,18 @@ pub fn plan_generic(
     let game = state.game_exe();
     let mut envs = base_env(state, env);
     let caps = crate::buildcfg::scan(&install.path, Some(install.layout.clone()), &install.name);
+    let is_larp = install.layout == crate::library::Layout::Larp;
+    if !is_larp {
+        for (key, value) in component_env_defaults(install, &caps) {
+            set_default_env(&mut envs, &key, value);
+        }
+        if let Some(path) = state.settings_ini() {
+            sync_settings_overrides(&path, &state.prefs.overrides, &mut envs);
+        }
+        if let Some(prompt) = state.prefs.overrides.get("LARP_PROMPTS") {
+            apply_bindings_prompt(&install.path, prompt);
+        }
+    }
     let data_root = if install.layout == Layout::Larp {
         state.data_dir()
     } else {
@@ -589,9 +601,6 @@ pub fn plan_generic(
             // Larp-family builds (Larp, VIctory, Vodka, Tequesta, …) use
             // `program run <game> --execute`; older/simple ones take just the game.
             let cli = has_execute_cli(&path);
-            if dir.join("fsr").is_dir() {
-                set_default_env(&mut envs, "LARP_FSR_PATH", dir.join("fsr").display().to_string());
-            }
             match state.os {
                 Os::Windows => {
                     let mut args = Vec::new();
@@ -692,6 +701,13 @@ fn is_path_var(key: &str) -> bool {
         "LARP_DATA_DIR"
             | "LARP_CACHE_DIR"
             | "LARP_FSR_PATH"
+            | "LARP_DLSS_PATH"
+            | "LARP_STREAMLINE_DIR"
+            | "LARP_XESS_PATH"
+            | "LARP_SDL_PATH"
+            | "LARP_MNK_BINDINGS"
+            | "LARP_MODS_DIR"
+            | "LARP_LOG_FILE"
             | "GAME_EXE"
             | "VICTORY_GAME_EXE"
             | "GTA_EXE"
@@ -700,6 +716,138 @@ fn is_path_var(key: &str) -> bool {
             | "VICTORY_GAME_DIR"
     ) || key.ends_with("_GAME_EXE")
         || key.ends_with("_GAME_DIR")
+}
+
+/// Optional runtime folders the launcher installed beside or under a build
+/// root (for example VODKA keeps SDL3.dll and fsr/ in bin/ while vodka.exe is
+/// at the top). Point the build's own path variables at the folders that
+/// actually exist instead of assuming one layout. (shortcut: fixed set of
+/// Larp-family component variables, extend when a new build family adds one.)
+pub fn component_env_defaults(install: &crate::library::Install, caps: &crate::buildcfg::Caps) -> Vec<(String, String)> {
+    let dir = &install.path;
+    let mut out: Vec<(String, String)> = Vec::new();
+    let allows = |key: &str| caps.supports(key) || !caps.scanned;
+    let find_dir = |candidates: &[&str], needle: &str| -> Option<PathBuf> {
+        candidates.iter().map(|rel| dir.join(rel)).find(|p| p.join(needle).is_file())
+    };
+    for (key, dirs, needle) in [
+        ("LARP_FSR_PATH", &["fsr", "bin/fsr"][..], "amd_fidelityfx_loader_dx12.dll"),
+        ("LARP_DLSS_PATH", &["dlss", "bin/dlss"][..], "nvngx_dlss.dll"),
+        ("LARP_STREAMLINE_DIR", &["streamline", "bin/streamline"][..], "sl.interposer.dll"),
+        ("LARP_XESS_PATH", &["xess", "bin/xess"][..], "libxess.dll"),
+    ] {
+        if allows(key)
+            && let Some(path) = find_dir(dirs, needle)
+        {
+            out.push((key.to_string(), path.display().to_string()));
+        }
+    }
+    if allows("LARP_SDL_PATH")
+        && let Some(path) = ["SDL3.dll", "bin/SDL3.dll"].iter().map(|rel| dir.join(rel)).find(|p| p.is_file())
+        && let Some(parent) = path.parent()
+    {
+        out.push(("LARP_SDL_PATH".into(), parent.display().to_string()));
+    }
+    if allows("LARP_MNK_BINDINGS") && dir.join("bindings.ini").is_file() {
+        out.push(("LARP_MNK_BINDINGS".into(), dir.join("bindings.ini").display().to_string()));
+    }
+    if allows("LARP_MODS_DIR")
+        && let Some(path) = ["mods", "bin/mods"].iter().map(|rel| dir.join(rel)).find(|p| p.is_dir())
+    {
+        out.push(("LARP_MODS_DIR".into(), path.display().to_string()));
+    }
+    out
+}
+
+/// Apply launcher profile values to the build's own settings.ini when it has
+/// a matching option, because some builds accept different env syntax (VODKA
+/// wants a numeric LARP_UPSCALER_SCALE while settings.ini takes its own mode
+/// names) and reject values from another fork. Invalid values are dropped
+/// instead of forwarded as warnings.
+pub fn sync_settings_overrides(
+    path: &Path,
+    overrides: &std::collections::BTreeMap<String, String>,
+    envs: &mut Vec<(String, String)>,
+) {
+    use crate::settings::Catalog;
+    let mut catalog = Catalog::load(path);
+    if catalog.options.is_empty() {
+        return;
+    }
+    let mut changed = false;
+    for (var, raw) in overrides {
+        let Some(opt) = catalog.options.iter().find(|o| o.env_var().as_deref() == Some(var.as_str())) else {
+            continue;
+        };
+        if opt.values.is_empty() {
+            continue;
+        }
+        let choice = opt.values.iter().find(|v| v.eq_ignore_ascii_case(raw.trim())).cloned();
+        // The value is handled by settings.ini (or is invalid for this build);
+        // never also pass it through the launch environment.
+        envs.retain(|(k, _)| k != var);
+        let Some(choice) = choice else { continue };
+        if choice.eq_ignore_ascii_case("default") {
+            continue;
+        }
+        if let Some(opt) = catalog.options.iter().find(|o| o.env_var().as_deref() == Some(var.as_str())) {
+            let key = opt.key.clone();
+            let current = opt.value.clone();
+            if !current.eq_ignore_ascii_case(&choice) && catalog.set(&key, &choice) {
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        let backup = path.with_extension("ini.launcher-backup");
+        if !backup.exists() {
+            let _ = std::fs::copy(path, &backup);
+        }
+        let _ = catalog.save();
+    }
+}
+
+/// VODKA and forks read the prompt style from bindings.ini (`Prompts =`), not
+/// from LARP_PROMPTS at launch; keep both sources in agreement.
+pub fn apply_bindings_prompt(dir: &Path, raw: &str) {
+    let value = match raw.trim().to_ascii_lowercase().as_str() {
+        "auto" => "auto",
+        "keys" | "keyboard" | "keycaps" => "keys",
+        "xbox" => "xbox",
+        "playstation" | "ps" | "dualsense" => "playstation",
+        "default" => "auto",
+        _ => return,
+    };
+    let path = dir.join("bindings.ini");
+    let Ok(text) = std::fs::read_to_string(&path) else { return };
+    let mut found = false;
+    let mut changed = false;
+    let mut lines: Vec<String> = text.lines().map(|line| {
+        if let Some((key, _)) = line.split_once('=') {
+            if key.trim().eq_ignore_ascii_case("Prompts") {
+                found = true;
+                let trimmed = line.trim_start();
+                let indent = &line[..line.len() - trimmed.len()];
+                let new_line = format!("{indent}Prompts = {value}");
+                if line != new_line {
+                    changed = true;
+                }
+                return new_line;
+            }
+        }
+        line.to_string()
+    }).collect();
+    if !found {
+        lines.push(format!("Prompts = {value}"));
+        changed = true;
+    }
+    if changed {
+        let mut out = lines.join("\n");
+        if text.ends_with('\n') {
+            out.push('\n');
+        }
+        let _ = crate::util::write_text(&path, &out);
+    }
 }
 
 /// Console, budget and extra arguments chosen in the launcher.
@@ -812,6 +960,86 @@ mod tests {
         fs::write(&gui, b"MZ...just a launcher").unwrap();
         assert!(has_execute_cli(&cli));
         assert!(!has_execute_cli(&gui));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn install_at(path: &Path) -> crate::library::Install {
+        crate::library::Install {
+            id: "test".into(),
+            source: "x".into(),
+            name: "VODKA".into(),
+            kind: crate::library::InstallKind::Clone { branch: String::new() },
+            path: path.to_path_buf(),
+            layout: crate::library::Layout::Script { script: "linux/run.sh".into() },
+            added: 0,
+            command: String::new(),
+            env: String::new(),
+            version: "v".into(),
+            isolation: crate::library::Isolation::Caches,
+            profile: None,
+            proton: String::new(),
+            wrapper: String::new(),
+            pre_launch: String::new(),
+            post_launch: String::new(),
+        }
+    }
+
+    #[test]
+    fn component_dirs_under_bin_are_exposed_as_path_envs() {
+        let dir = std::env::temp_dir().join(format!("llauncher-paths-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("bin/fsr")).unwrap();
+        fs::write(dir.join("bin/SDL3.dll"), b"dll").unwrap();
+        fs::write(dir.join("bin/fsr/amd_fidelityfx_loader_dx12.dll"), b"dll").unwrap();
+        fs::write(dir.join("bindings.ini"), "Prompts = auto\n").unwrap();
+        let envs = component_env_defaults(&install_at(&dir), &crate::buildcfg::Caps::default());
+        let get = |k: &str| envs.iter().find(|(key, _)| key == k).map(|(_, v)| v.clone());
+        assert!(get("LARP_SDL_PATH").unwrap().ends_with("bin"));
+        assert!(get("LARP_FSR_PATH").unwrap().ends_with("bin/fsr"));
+        assert!(get("LARP_MNK_BINDINGS").unwrap().ends_with("bindings.ini"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn profile_values_go_to_settings_ini_and_invalid_ones_are_not_forwarded() {
+        let dir = std::env::temp_dir().join(format!("llauncher-sync-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let ini = dir.join("settings.ini");
+        fs::write(
+            &ini,
+            "[picture]\n\n; Upscaler mode. Render size.\n; Values: default, native, ultra quality, quality, balanced, performance, ultra performance. Takes effect at once. LARP_UPSCALER_SCALE wins over it.\nupscaler_mode = default\n\n; Frame generator. What makes frames.\n; Values: default, dlss, fsr, xess. Takes effect at once. LARP_FRAME_GENERATOR wins over it.\nframe_generator = default\n",
+        )
+        .unwrap();
+        let mut overrides = std::collections::BTreeMap::new();
+        overrides.insert("LARP_UPSCALER_SCALE".to_string(), "ultra quality".to_string());
+        overrides.insert("LARP_FRAME_GENERATOR".to_string(), "mvfg".to_string());
+        let mut envs = vec![
+            ("LARP_UPSCALER_SCALE".to_string(), "ultra quality".to_string()),
+            ("LARP_FRAME_GENERATOR".to_string(), "mvfg".to_string()),
+            ("KEEP_ME".to_string(), "1".to_string()),
+        ];
+        sync_settings_overrides(&ini, &overrides, &mut envs);
+        assert_eq!(envs, vec![("KEEP_ME".to_string(), "1".to_string())]);
+        let text = fs::read_to_string(&ini).unwrap();
+        assert!(text.contains("upscaler_mode = ultra quality"));
+        assert!(text.contains("frame_generator = default"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn prompt_style_is_written_to_bindings_ini() {
+        let dir = std::env::temp_dir().join(format!("llauncher-prompts-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bindings.ini");
+        fs::write(&path, "# Save to reload\nPrompts = auto\nSensitivity = 0.135\n").unwrap();
+        apply_bindings_prompt(&dir, "xbox");
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("Prompts = xbox"));
+        assert!(text.contains("Sensitivity = 0.135"));
+        apply_bindings_prompt(&dir, "playstation");
+        assert!(fs::read_to_string(&path).unwrap().contains("Prompts = playstation"));
         let _ = fs::remove_dir_all(&dir);
     }
 }

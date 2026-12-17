@@ -562,8 +562,26 @@ impl State {
     }
 
     pub fn settings_ini(&self) -> Option<PathBuf> {
+        // A non-Larp build keeps its own data folder; prefer that settings.ini
+        // so the option list and value checks match the build actually run.
+        if let Some(install) = self.library.active_install()
+            && install.layout != crate::library::Layout::Larp
+        {
+            let own = self.generic_data_dir(install);
+            let mut roots = vec![own.join("data"), own, install.path.join("data"), install.path.clone()];
+            if let Some(game) = self.game_exe()
+                && let Some(dir) = game.parent()
+            {
+                roots.push(dir.join("data"));
+                roots.push(dir.to_path_buf());
+            }
+            if let Some(found) = crate::settings::find_settings_ini(&roots) {
+                return Some(found);
+            }
+            return None;
+        }
         let data = self.data_dir();
-        let mut roots = vec![data.join("data"), data.clone(), self.root.join("data")];
+        let mut roots = vec![data.join("data"), data.clone(), self.root.join("data"), self.root.clone()];
         if let Some(install) = self.library.active_install() {
             let own = self.generic_data_dir(install);
             roots.push(own.join("data"));
@@ -571,9 +589,9 @@ impl State {
         }
         if let Some(game) = self.game_exe()
             && let Some(dir) = game.parent() {
-                roots.push(dir.join("data"));
-                roots.push(dir.to_path_buf());
-            }
+            roots.push(dir.join("data"));
+            roots.push(dir.to_path_buf());
+        }
         crate::settings::find_settings_ini(&roots)
     }
 
