@@ -112,8 +112,16 @@ pub fn base_env(state: &State, env: &EnvFile) -> Vec<(String, String)> {
         .prefs
         .overrides
         .iter()
-        .filter(|(k, _)| supported(k))
-        .map(|(k, v)| (k.clone(), v.clone()))
+        .filter_map(|(k, v)| {
+            let target = if supported(k) {
+                Some(k.clone())
+            } else if let Some(rest) = k.strip_prefix("LARP_") {
+                ["VICTORYX_", "VODKA_"].iter().map(|p| format!("{p}{rest}")).find(|c| supported(c))
+            } else {
+                None
+            };
+            target.map(|t| (t, v.clone()))
+        })
         .collect();
     for (key, value) in &overrides {
         out.retain(|(k, _)| k != key);
@@ -492,9 +500,15 @@ pub fn plan_generic(
             set_default_env(&mut envs, &key, value);
         }
         if let Some(path) = state.settings_ini() {
-            sync_settings_overrides(&path, &state.prefs.overrides, &mut envs);
+            let mapped = mapped_overrides(&state.prefs.overrides, |k| caps.supports(k) || !caps.scanned);
+            sync_settings_overrides(&path, &mapped, &mut envs);
         }
-        if let Some(prompt) = state.prefs.overrides.get("LARP_PROMPTS") {
+        let prompt = state
+            .prefs
+            .overrides
+            .get("LARP_PROMPTS")
+            .or_else(|| state.prefs.overrides.get("VICTORYX_PROMPTS"));
+        if let Some(prompt) = prompt {
             apply_bindings_prompt(&install.path, prompt);
         }
     }
@@ -506,6 +520,10 @@ pub fn plan_generic(
     let cache_root = state.build_cache_dir(install);
     set_default_env(&mut envs, "LARP_DATA_DIR", data_root.join("data").display().to_string());
     set_default_env(&mut envs, "LARP_CACHE_DIR", cache_root.display().to_string());
+    // Fork runtimes (ReVIve / VictoryX) use their own names for the same
+    // isolated data and cache folders.
+    set_default_env(&mut envs, "VICTORYX_DATA_DIR", data_root.join("data").display().to_string());
+    set_default_env(&mut envs, "VICTORYX_CACHE_DIR", cache_root.display().to_string());
     if let Some(game) = &game {
         // Populate every game-path variable the build's scripts/binaries read,
         // not just the Larp names: forks name them VICTORY_GAME_EXE, GTA_EXE…
@@ -729,6 +747,58 @@ fn is_path_var(key: &str) -> bool {
         || key.ends_with("_GAME_DIR")
 }
 
+/// Translate launcher profile keys for the active build: keep supported keys,
+/// and map a LARP_* setting to VICTORYX_* / VODKA_* when the build reads that
+/// prefix instead. Unsupported keys are dropped, not forwarded.
+pub fn mapped_overrides(
+    overrides: &std::collections::BTreeMap<String, String>,
+    supported: impl Fn(&str) -> bool,
+) -> std::collections::BTreeMap<String, String> {
+    overrides
+        .iter()
+        .filter_map(|(k, v)| {
+            let target = if supported(k) {
+                Some(k.clone())
+            } else if let Some(rest) = k.strip_prefix("LARP_") {
+                ["VICTORYX_", "VODKA_"].iter().map(|p| format!("{p}{rest}")).find(|c| supported(c))
+            } else {
+                None
+            };
+            target.map(|t| (t, v.clone()))
+        })
+        .collect()
+}
+
+/// Install the verified Microsoft shader compiler a generic Linux build's
+/// setup.sh can fetch when it is missing (VODKA-family bundles).
+pub fn ensure_build_prereqs(install: &crate::library::Install) -> Result<Option<String>, String> {
+    use crate::library::Layout;
+    if cfg!(not(target_os = "linux")) || !matches!(install.layout, Layout::Script { .. }) {
+        return Ok(None);
+    }
+    let setup = install.path.join("linux/setup.sh");
+    let Ok(text) = std::fs::read_to_string(&setup) else { return Ok(None) };
+    if !text.contains("--install-compiler") {
+        return Ok(None);
+    }
+    let out = std::process::Command::new("bash")
+        .arg(&setup)
+        .arg("--install-compiler")
+        .current_dir(&install.path)
+        .output()
+        .map_err(|e| format!("could not run {}: {e}", setup.display()))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    if !out.status.success() {
+        return Err(format!(
+            "preparing the build's shader compiler failed:\n{}{}",
+            if stdout.is_empty() { String::new() } else { format!("{stdout}\n") },
+            stderr
+        ));
+    }
+    Ok((!stdout.is_empty()).then_some(stdout))
+}
+
 /// Optional runtime folders the launcher installed beside or under a build
 /// root (for example VODKA keeps SDL3.dll and fsr/ in bin/ while vodka.exe is
 /// at the top). Point the build's own path variables at the folders that
@@ -743,15 +813,25 @@ pub fn component_env_defaults(install: &crate::library::Install, caps: &crate::b
     };
     for (key, dirs, needle) in [
         ("LARP_FSR_PATH", &["fsr", "bin/fsr"][..], "amd_fidelityfx_loader_dx12.dll"),
+        ("VICTORYX_FSR_PATH", &["fidelityfx", "fsr", "bin/fsr"][..], "amd_fidelityfx_loader_dx12.dll"),
         ("LARP_DLSS_PATH", &["dlss", "bin/dlss"][..], "nvngx_dlss.dll"),
+        ("VICTORYX_DLSS_PATH", &["dlss", "bin/dlss"][..], "nvngx_dlss.dll"),
         ("LARP_STREAMLINE_DIR", &["streamline", "bin/streamline"][..], "sl.interposer.dll"),
+        ("VICTORYX_STREAMLINE_DIR", &["streamline", "bin/streamline"][..], "sl.interposer.dll"),
         ("LARP_XESS_PATH", &["xess", "bin/xess"][..], "libxess.dll"),
+        ("VICTORYX_XESS_PATH", &["xess", "bin/xess"][..], "libxess.dll"),
+        ("VICTORYX_DITTOSR_PATH", &["dittosr", "bin/dittosr"][..], "dittosr.ini"),
     ] {
         if allows(key)
             && let Some(path) = find_dir(dirs, needle)
         {
             out.push((key.to_string(), path.display().to_string()));
         }
+    }
+    if allows("VICTORYX_SHADER_REPLACE")
+        && let Some(path) = ["shader-replace", "bin/shader-replace"].iter().map(|rel| dir.join(rel)).find(|p| p.is_dir())
+    {
+        out.push(("VICTORYX_SHADER_REPLACE".into(), path.display().to_string()));
     }
     if allows("LARP_SDL_PATH")
         && let Some(path) = ["SDL3.dll", "bin/SDL3.dll"].iter().map(|rel| dir.join(rel)).find(|p| p.is_file())
@@ -911,6 +991,7 @@ pub fn has_execute_cli(path: &std::path::Path) -> bool {
     let needle = b"--execute";
     let mut buf = vec![0u8; 512 * 1024];
     let mut carry: Vec<u8> = Vec::new();
+    let mut scanned = 0usize;
     loop {
         let Ok(n) = file.read(&mut buf) else { return false };
         if n == 0 {
@@ -923,6 +1004,10 @@ pub fn has_execute_cli(path: &std::path::Path) -> bool {
         }
         let keep = (needle.len() - 1).min(data.len());
         carry.extend_from_slice(&data[data.len() - keep..]);
+        if scanned >= 64 * 1024 * 1024 {
+            return false;
+        }
+        scanned += n;
     }
 }
 
@@ -1052,5 +1137,29 @@ mod tests {
         apply_bindings_prompt(&dir, "playstation");
         assert!(fs::read_to_string(&path).unwrap().contains("Prompts = playstation"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn finds_execute_marker_late_in_large_binary() {
+        use std::io::{Seek, SeekFrom, Write};
+        let dir = std::env::temp_dir().join(format!("llauncher-cli-large-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("revive-runtime.exe");
+        let mut f = fs::File::create(&path).unwrap();
+        f.seek(SeekFrom::Start(15 * 1024 * 1024)).unwrap();
+        f.write_all(b"--execute").unwrap();
+        assert!(has_execute_cli(&path));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn maps_larp_profile_keys_to_fork_prefix() {
+        let mut map = std::collections::BTreeMap::new();
+        map.insert("LARP_UPSCALER".to_string(), "fsr".to_string());
+        map.insert("LARP_UNKNOWN".to_string(), "x".to_string());
+        let mapped = mapped_overrides(&map, |k| k.starts_with("VICTORYX_"));
+        assert_eq!(mapped.get("VICTORYX_UPSCALER").map(String::as_str), Some("fsr"));
+        assert!(!mapped.contains_key("LARP_UNKNOWN"));
     }
 }

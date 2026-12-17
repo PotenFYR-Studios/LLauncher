@@ -1077,6 +1077,18 @@ impl App {
             && saves::backup(&self.st, "before-launch").is_ok() {
                 self.refresh_saves(true);
             }
+        if let Some(install) = self
+            .st
+            .library
+            .active_install()
+            .cloned()
+            .filter(|i| i.layout != Layout::Larp || !i.command.trim().is_empty())
+        {
+            if let Err(err) = launch::ensure_build_prereqs(&install) {
+                self.report_error("Could not prepare this build", err);
+                return;
+            }
+        }
         let generic = self
             .st
             .library

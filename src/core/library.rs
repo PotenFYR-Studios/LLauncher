@@ -670,7 +670,7 @@ pub fn detect_layout(dir: &Path) -> Layout {
     // code, not a runnable package. Once the build leaves an executable (in
     // the tree or Cargo's target/release), that artifact starts instead.
     if let Some(build) = &build {
-        exes.sort_by_key(|(depth, path, launcher)| (*launcher, *depth, path.len()));
+        sort_exes(&mut exes);
         let native = natives.iter().cloned().find(|(_, p)| in_build_output(p));
         let exe = exes.iter().cloned().find(|(_, p, _)| in_build_output(p));
         if cfg!(unix) {
@@ -725,8 +725,18 @@ pub fn detect_layout(dir: &Path) -> Layout {
     Layout::Unknown
 }
 
+/// Prefer a runtime over a GUI launcher when a package ships both (ReVIve:
+/// revive-runtime.exe + revive.exe; forks: *-runtime.exe).
+fn sort_exes(exes: &mut Vec<(usize, String, bool)>) {
+    exes.sort_by_key(|(depth, path, launcher)| {
+        let lower = path.to_lowercase();
+        let runtime = lower.contains("runtime") || lower.contains("core");
+        (*launcher, !runtime, *depth, path.len())
+    });
+}
+
 fn pick_exe(exes: &mut Vec<(usize, String, bool)>) -> Option<(usize, String, bool)> {
-    exes.sort_by_key(|(depth, path, launcher)| (*launcher, *depth, path.len()));
+    sort_exes(exes);
     exes.first().cloned()
 }
 
@@ -1476,5 +1486,19 @@ mod tests {
         assert_eq!(mk("local-larp", "v1.2.0").version_key().as_deref(), Some("v-v1-2-0"));
         assert_eq!(mk("larp-git", "0123456789ab").version_key().as_deref(), Some("v-0123456789ab"));
         assert_eq!(mk("larp-git", "").version_key(), None);
+    }
+
+    #[test]
+    fn prefers_runtime_over_gui_launcher_exe() {
+        let dir = std::env::temp_dir().join(format!("llauncher-runtime-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("revive.exe"), b"MZ").unwrap();
+        fs::write(dir.join("revive-runtime.exe"), b"MZ").unwrap();
+        match detect_layout(&dir) {
+            Layout::Exe { exe, .. } => assert_eq!(exe, "revive-runtime.exe"),
+            other => panic!("expected Exe, got {other:?}"),
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 }
