@@ -332,6 +332,9 @@ fn chrome(window: &MainWindow, b: &mut Bridge) {
     ui.set_write_config(app.st.prefs.write_config);
     ui.set_is_linux(app.st.os == Os::Linux);
     ui.set_is_larp(app.is_larp());
+    ui.set_gamepad_status(s(crate::core::gamepad::status_text()));
+    ui.set_custom_var(s(&app.custom_var));
+    ui.set_custom_var_value(s(&app.custom_value));
 }
 
 fn page_title(app: &App) -> (&'static str, &'static str) {
@@ -446,6 +449,34 @@ fn group(app: &App, lists: &mut Lists, title: &str, note: &str, ids: &[&str]) ->
         return None;
     }
     Some(OptGroup { title: s(title), note: s(note), options: lists.list(&format!("group:{title}"), items) })
+}
+
+/// Every option the active build puts in its own settings.ini, grouped by the
+/// file's own sections. This is what makes Frames/Display work for any layer
+/// (VODKA, forks, new builds) instead of only the Larp option names.
+fn catalog_groups(app: &App, lists: &mut Lists, extra_env: bool) -> Vec<OptGroup> {
+    let mut groups = Vec::new();
+    for (section, label) in app.catalog.sections() {
+        let ids: Vec<String> = app
+            .catalog
+            .options
+            .iter()
+            .filter(|o| o.section == section)
+            .map(|o| format!("ini:{}", o.key))
+            .collect();
+        let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+        groups.extend(group(app, lists, &label, "From the active build's settings.ini.", &refs));
+    }
+    if extra_env {
+        groups.extend(group(
+            app,
+            lists,
+            "Input & controller",
+            "Passed at launch (and written to bindings.ini where the build reads it).",
+            &["env:LARP_PROMPTS", "env:LARP_HIDE_PAD_CURSOR", "env:LARP_MNK"],
+        ));
+    }
+    groups
 }
 
 // ----------------------------------------------------------------------
@@ -591,11 +622,23 @@ fn play(ui: &Ui, b: &mut Bridge) {
         })
         .collect();
     ui.set_presets(lists.list("presets", ps));
-    let quick = opts(
-        app,
-        lists,
-        &["ini:upscaler", "ini:upscaler_mode", "ini:frame_generation", "ini:frame_generator", "env:LARP_FRAME_RATE", "env:LARP_DISPLAY_MODE", "env:LARP_PROMPTS"],
-    );
+    let generic_dynamic = !app.is_larp() && !app.catalog.options.is_empty();
+    let quick: Vec<Opt> = if generic_dynamic {
+        let priority = ["upscaler", "upscaler_mode", "frame_generation", "frame_generator", "display_mode", "hdr", "resolution"];
+        let mut ids: Vec<String> = priority.iter().filter(|k| app.catalog.get(k).is_some()).map(|k| format!("ini:{k}")).collect();
+        if ids.is_empty() {
+            ids = app.catalog.options.iter().take(7).map(|o| format!("ini:{}", o.key)).collect();
+        }
+        ids.push("env:LARP_PROMPTS".into());
+        let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+        opts(app, lists, &refs)
+    } else {
+        opts(
+            app,
+            lists,
+            &["ini:upscaler", "ini:upscaler_mode", "ini:frame_generation", "ini:frame_generator", "env:LARP_FRAME_RATE", "env:LARP_DISPLAY_MODE", "env:LARP_PROMPTS"],
+        )
+    };
     ui.set_quick_opts(lists.list("quick", quick));
 
     ui.set_game_exe(s(&app.st.prefs.game_exe));
@@ -779,14 +822,19 @@ fn video(ui: &Ui, b: &mut Bridge) {
             ));
             ui.set_budget_advice(s(&budget.advice));
             let mut groups = Vec::new();
-            groups.extend(group(app, lists, "Upscaling", "What renders the picture and at what size.", &["ini:upscaler", "ini:upscaler_mode", "ini:upscaler_sharpening", "ini:texture_detail"]));
-            let mut fg_ids = vec!["ini:frame_generation", "ini:frame_generator", "env:LARP_FRAME_RATE", "env:LARP_EVEN_PACING", "env:LARP_NO_TEARING"];
-            if linux {
-                fg_ids.push("env:LARP_RADV_TRANSFER_QUEUE");
+            let generic_dynamic = !app.is_larp() && !app.catalog.options.is_empty();
+            if generic_dynamic {
+                groups.extend(catalog_groups(app, lists, true));
+            } else {
+                groups.extend(group(app, lists, "Upscaling", "What renders the picture and at what size.", &["ini:upscaler", "ini:upscaler_mode", "ini:upscaler_sharpening", "ini:texture_detail"]));
+                let mut fg_ids = vec!["ini:frame_generation", "ini:frame_generator", "env:LARP_FRAME_RATE", "env:LARP_EVEN_PACING", "env:LARP_NO_TEARING"];
+                if linux {
+                    fg_ids.push("env:LARP_RADV_TRANSFER_QUEUE");
+                }
+                groups.extend(group(app, lists, "Frame generation", "Generated frames multiply the frame cap.", &fg_ids));
+                groups.extend(group(app, lists, "Latency", "", &["ini:reflex", "env:LARP_REFLEX", "ini:antilag2", "env:LARP_ANTILAG2", "ini:sync_interval"]));
+                groups.extend(group(app, lists, "Input", "", &["env:LARP_PROMPTS", "env:LARP_HIDE_PAD_CURSOR", "env:LARP_CONTROLS"]));
             }
-            groups.extend(group(app, lists, "Frame generation", "Generated frames multiply the frame cap.", &fg_ids));
-            groups.extend(group(app, lists, "Latency", "", &["ini:reflex", "env:LARP_REFLEX", "ini:antilag2", "env:LARP_ANTILAG2", "ini:sync_interval"]));
-            groups.extend(group(app, lists, "Input", "", &["env:LARP_PROMPTS", "env:LARP_CONTROLS"]));
             ui.set_opt_groups(lists.list("groups-frames", groups));
             let scalers: Vec<Chip> = app.st.scaler_status().into_iter().map(|(name, ok, _)| chip(name, if ok { GOOD } else { MUTED })).collect();
             ui.set_scalers(lists.list("scalers", scalers));
@@ -808,34 +856,39 @@ fn video(ui: &Ui, b: &mut Bridge) {
             };
             ui.set_display_warning(s(warn));
             let mut groups = Vec::new();
-            groups.extend(group(
-                app,
-                lists,
-                "Screen",
-                "The output size can only be set in settings.ini (LARP_RESOLUTION can crash Series X builds), so changing it writes the file.",
-                &["ini:resolution", "env:LARP_DISPLAY_MODE", "ini:hud_placement", "ini:hud_scale", "ini:scaling_mode", "ini:taa", "ini:language"],
-            ));
-            groups.extend(group(app, lists, "HDR", "", &["ini:hdr", "ini:hdr_paper_white", "ini:hdr_peak_nits"]));
-            groups.extend(group(
-                app,
-                lists,
-                "Look",
-                "",
-                &[
-                    "ini:exposure",
-                    "ini:gamma",
-                    "ini:motion_blur",
-                    "ini:motion_blur_limit",
-                    "ini:motion_blur_scale",
-                    "ini:vignette",
-                    "ini:film_grain",
-                    "ini:lens_flares",
-                    "ini:weather_fix",
-                    "ini:first_person",
-                ],
-            ));
-            groups.extend(group(app, lists, "Field of view", "", &["ini:fov_third_on_foot", "ini:fov_third_vehicle", "ini:fov_first_on_foot", "ini:fov_first_vehicle"]));
-            groups.extend(group(app, lists, "Performance panel", "F9 cycles it in game.", &["env:LARP_PERF_OVERLAY", "env:LARP_PANEL_SCALE", "env:LARP_PANEL_OPACITY"]));
+            let generic_dynamic = !app.is_larp() && !app.catalog.options.is_empty();
+            if generic_dynamic {
+                groups.extend(catalog_groups(app, lists, false));
+            } else {
+                groups.extend(group(
+                    app,
+                    lists,
+                    "Screen",
+                    "The output size can only be set in settings.ini (LARP_RESOLUTION can crash Series X builds), so changing it writes the file.",
+                    &["ini:resolution", "env:LARP_DISPLAY_MODE", "ini:hud_placement", "ini:hud_scale", "ini:scaling_mode", "ini:taa", "ini:language"],
+                ));
+                groups.extend(group(app, lists, "HDR", "", &["ini:hdr", "ini:hdr_paper_white", "ini:hdr_peak_nits"]));
+                groups.extend(group(
+                    app,
+                    lists,
+                    "Look",
+                    "",
+                    &[
+                        "ini:exposure",
+                        "ini:gamma",
+                        "ini:motion_blur",
+                        "ini:motion_blur_limit",
+                        "ini:motion_blur_scale",
+                        "ini:vignette",
+                        "ini:film_grain",
+                        "ini:lens_flares",
+                        "ini:weather_fix",
+                        "ini:first_person",
+                    ],
+                ));
+                groups.extend(group(app, lists, "Field of view", "", &["ini:fov_third_on_foot", "ini:fov_third_vehicle", "ini:fov_first_on_foot", "ini:fov_first_vehicle"]));
+                groups.extend(group(app, lists, "Performance panel", "F9 cycles it in game.", &["env:LARP_PERF_OVERLAY", "env:LARP_PANEL_SCALE", "env:LARP_PANEL_OPACITY"]));
+            }
             ui.set_opt_groups(lists.list("groups-display", groups));
         }
         "build" => {

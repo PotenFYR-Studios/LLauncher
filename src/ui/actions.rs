@@ -422,6 +422,24 @@ pub fn act(app: &mut App, window: &MainWindow, action: &str, arg: &str) {
                 app.toast_tone(format!("{n} settings.ini value(s) now win at launch. linux.env was not changed."), 1);
             }
         }
+        "add-custom-env" => {
+            let key = app.custom_var.trim().to_string();
+            let value = app.custom_value.trim().to_string();
+            let valid = !key.is_empty()
+                && key.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+            if !valid {
+                app.toast_tone("Use an environment variable name such as LARP_FOO (letters, digits, underscore).", 3);
+            } else if value.is_empty() {
+                app.toast_tone("Enter a value for the variable.", 3);
+            } else {
+                app.set_profile(&key, &value, None);
+                app.custom_var.clear();
+                app.custom_value.clear();
+                app.toast_tone(format!("{key} = {value} (custom launch variable)."), 1);
+            }
+        }
+        "fix-gamepads" => app.install_gamepad_rules(),
         "profile-clear" => {
             if !app.st.prefs.overrides.is_empty() {
                 app.ask(
@@ -1129,6 +1147,8 @@ fn text_changed(app: &mut App, field: &str, value: &str) {
         "build-query" => app.build_query = value.to_string(),
         "help-query" => app.help_query = value.to_string(),
         "new-source" => app.new_source = value.to_string(),
+        "custom-var" => app.custom_var = value.to_string(),
+        "custom-var-value" => app.custom_value = value.to_string(),
         "channel" => {
             app.st.prefs.channel = match value {
                 "Test builds" => state::Channel::Test,

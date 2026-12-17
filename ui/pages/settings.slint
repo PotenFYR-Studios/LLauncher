@@ -70,6 +70,27 @@ component Launcher inherits VerticalLayout {
         }
     }
     Card {
+        title: "Controller permissions";
+        icon: Icon.game-controller;
+        subtitle: "Some pads (HORI, third-party Switch/XInput clones) need a udev rule before Wine/SDL can read their input. One click installs it for every controller device node (asks for admin).";
+        Muted { text: Ui.gamepad-status; }
+        HorizontalLayout {
+            alignment: start;
+            Btn { text: "Fix permissions"; icon: Icon.shield-check; small: true; kind: 4; clicked => { Ui.act("fix-gamepads", ""); } }
+        }
+    }
+    Card {
+        title: "Custom launch variable";
+        icon: Icon.plus;
+        subtitle: "Any KEY=value environment variable the active build reads, even when the launcher has no description for it. It is kept in the launcher profile and passed at launch.";
+        HorizontalLayout {
+            spacing: 8px;
+            LineEdit { text <=> Ui.custom-var; placeholder-text: "VARIABLE_NAME"; horizontal-stretch: 1; edited(t) => { Ui.text-changed("custom-var", t); } }
+            LineEdit { text <=> Ui.custom-var-value; placeholder-text: "value"; horizontal-stretch: 1; edited(t) => { Ui.text-changed("custom-var-value", t); } }
+            Btn { text: "Add"; icon: Icon.plus; small: true; kind: 4; clicked => { Ui.act("add-custom-env", ""); } }
+        }
+    }
+    Card {
         title: "Your linux.env";
         icon: Icon.file-text;
         subtitle: "Read-only view. Values here apply unless the launcher profile sets the same variable.";

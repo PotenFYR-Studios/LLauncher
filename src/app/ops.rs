@@ -2906,6 +2906,17 @@ impl App {
         }
     }
 
+    /// Install the udev rule that grants the desktop session read access to
+    /// game controller nodes (asks for administrator permission via pkexec).
+    pub fn install_gamepad_rules(&mut self) {
+        let dir = self.st.config_dir.clone();
+        let task = Task::spawn_cancellable(format!("Controller permissions"), move |tx, _cancel| {
+            let result = crate::core::gamepad::install(&dir);
+            let _ = tx.send(TaskMsg::Done(result.map(|_| "Controller permissions fixed. Replug or restart the pad if it still has no input.".to_string())));
+        });
+        self.spawn_task(task, None);
+    }
+
     pub fn open_path(&mut self, path: &Path) {
         if !path.exists() {
             self.toast_tone(format!("{} does not exist yet.", path.display()), 2);

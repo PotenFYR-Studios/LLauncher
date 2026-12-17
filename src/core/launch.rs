@@ -337,6 +337,17 @@ pub fn preflight(state: &State, env: &EnvFile) -> Vec<Check> {
             }
             Layout::Larp => {}
         }
+        if state.os == Os::Linux {
+            let bad = crate::core::gamepad::unreadable();
+            if !bad.is_empty() {
+                push(
+                    "Controller permissions",
+                    false,
+                    format!("{} controller node(s) not readable", bad.len()),
+                    "Open Settings → Launcher → Controller permissions → Fix permissions (asks for admin), then replug the pad.",
+                );
+            }
+        }
         if state.os == Os::Linux && matches!(install.layout, Layout::Exe { .. }) {
             let umu = procs::which("umu-run").is_some();
             push("umu-launcher", umu, if umu { "umu-run found".into() } else { "missing".into() }, "Install umu-launcher (Arch: pacman -S umu-launcher).");

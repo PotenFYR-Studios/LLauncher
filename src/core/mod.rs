@@ -9,6 +9,7 @@ pub mod cross;
 pub mod desktop;
 pub mod disk;
 pub mod envcfg;
+pub mod gamepad;
 pub mod hardware;
 pub mod help;
 pub mod icon;

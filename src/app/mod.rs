@@ -407,6 +407,8 @@ pub struct App {
     pub options_section: String,
     pub build_query: String,
     pub help_query: String,
+    pub custom_var: String,
+    pub custom_value: String,
 
     pub releases: Vec<builds::Release>,
     pub releases_rx: Option<Receiver<Result<Vec<builds::Release>, String>>>,
@@ -603,6 +605,8 @@ impl App {
             options_section,
             build_query: String::new(),
             help_query: String::new(),
+            custom_var: String::new(),
+            custom_value: String::new(),
             releases: Vec::new(),
             releases_rx: None,
             updates_error: None,
