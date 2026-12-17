@@ -5,7 +5,7 @@ All notable changes to LLauncher are documented here. Format based on
 [SemVer](https://semver.org/). GitHub release notes are generated from
 Conventional Commits by `.github/scripts/changelog.sh`.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-17
 
 ### Added
 

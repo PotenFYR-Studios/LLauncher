@@ -119,7 +119,7 @@ cargo build --release
 :: powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-Needs Rust 1.85 or newer, plus the GUI development packages on Linux: see [Build from source](#-build-from-source). `cargo install --path .` puts `llauncher` in `~/.cargo/bin` if you would rather have it on `PATH`; `git checkout v0.2.0` builds a specific release instead of the tip of `main`.
+Needs Rust 1.85 or newer, plus the GUI development packages on Linux: see [Build from source](#-build-from-source). `cargo install --path .` puts `llauncher` in `~/.cargo/bin` if you would rather have it on `PATH`; `git checkout v0.3.0` builds a specific release instead of the tip of `main`.
 
 ### Check the download
 
