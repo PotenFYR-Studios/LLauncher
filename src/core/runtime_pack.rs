@@ -81,73 +81,61 @@ fn ensure_fsr(root: &Path) -> Result<bool, String> {
 }
 
 fn ensure_shaders(root: &Path) -> Result<bool, String> {
-    let text = fs::read_to_string(root.join("scripts/shader-pack.sha256")).unwrap_or_default();
-    let wanted: Vec<(String, String)> = text
-        .lines()
-        .filter_map(|line| {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                return None;
-            }
-            let (hash, name) = line.split_once(char::is_whitespace)?;
-            let name = name.trim().trim_start_matches('*').to_string();
-            Some((name, hash.to_ascii_uppercase()))
-        })
-        .collect();
+    // The packaged shader-pack manifest describes the shaders bundled with
+    // this fork, not the newer ones in OG VODKA's latest release that play.ps1
+    // pulls. Verify the downloaded zip against that release's SHA256SUMS.txt.
     let shader_dir = root.join("shader-replace");
     let has_any = fs::read_dir(&shader_dir)
         .map(|d| d.flatten().any(|e| e.path().extension().is_some_and(|x| x == "dxil")))
         .unwrap_or(false);
-    if !wanted.is_empty() {
-        if wanted.iter().all(|(name, hash)| exists_with_hash(&shader_dir.join(name), hash)) {
-            return Ok(false);
-        }
-    } else if has_any {
+    if has_any {
         return Ok(false);
     }
     let rel = get("https://api.github.com/repos/skuza-oss/vodka/releases/latest", Some("application/vnd.github+json"))?;
     let rel: serde_json::Value = serde_json::from_slice(&rel).map_err(|e| e.to_string())?;
-    let url = rel
-        .get("assets")
-        .and_then(|a| a.as_array())
-        .and_then(|assets| {
-            assets.iter().find_map(|a| {
-                (a.get("name").and_then(|n| n.as_str()) == Some("vodka-win64.zip"))
-                    .then(|| a.get("browser_download_url").and_then(|u| u.as_str()).map(str::to_string))
-                    .flatten()
+    let asset_url = |want: &str| -> Result<String, String> {
+        rel.get("assets")
+            .and_then(|a| a.as_array())
+            .and_then(|assets| {
+                assets.iter().find_map(|a| {
+                    (a.get("name").and_then(|n| n.as_str()) == Some(want))
+                        .then(|| a.get("browser_download_url").and_then(|u| u.as_str()).map(str::to_string))
+                        .flatten()
+                })
             })
+            .ok_or_else(|| format!("OG VODKA release has no {want} asset"))
+    };
+    let sums = String::from_utf8_lossy(&get(&asset_url("SHA256SUMS.txt")?, None)?).to_string();
+    let expected = sums
+        .lines()
+        .find_map(|line| {
+            let mut parts = line.split_whitespace();
+            let hash = parts.next()?;
+            let name = parts.next()?.trim_start_matches('*');
+            (name == "vodka-win64.zip").then(|| hash.to_ascii_uppercase())
         })
-        .ok_or("OG VODKA release has no vodka-win64.zip asset")?;
-    let pack = get(&url, None)?;
+        .ok_or("SHA256SUMS.txt has no vodka-win64.zip line")?;
+    let pack = get(&asset_url("vodka-win64.zip")?, None)?;
+    let actual = sha(&pack);
+    if !actual.eq_ignore_ascii_case(&expected) {
+        return Err(format!("vodka-win64.zip SHA-256 is {actual}, expected {expected}"));
+    }
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(pack)).map_err(|e| e.to_string())?;
     fs::create_dir_all(&shader_dir).map_err(|e| e.to_string())?;
     let mut changed = false;
-    if wanted.is_empty() {
-        // Pack manifest not shipped: copy every shader-replace entry from the verified release zip.
-        let names: Vec<String> = (0..zip.len())
-            .filter_map(|i| zip.by_index(i).ok().and_then(|f| f.name().ok().and_then(|n| n.strip_prefix("shader-replace/").map(str::to_string))))
-            .filter(|n| !n.is_empty() && !n.ends_with('/'))
-            .collect();
-        for name in names {
-            let mut file = zip.by_name(&format!("shader-replace/{name}")).map_err(|e| e.to_string())?;
-            let mut bytes = Vec::new();
-            file.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-            fs::write(shader_dir.join(name), bytes).map_err(|e| e.to_string())?;
-            changed = true;
-        }
-        return Ok(changed);
-    }
-    for (name, hash) in &wanted {
-        let target = shader_dir.join(name);
-        if exists_with_hash(&target, hash) {
-            continue;
-        }
-        let mut file = zip
-            .by_name(&format!("shader-replace/{name}"))
-            .map_err(|e| format!("shader {name} missing in vodka-win64.zip: {e}"))?;
+    let names: Vec<String> = (0..zip.len())
+        .filter_map(|i| zip.by_index(i).ok().and_then(|f| f.name().ok().and_then(|n| n.strip_prefix("shader-replace/").map(str::to_string))))
+        .filter(|n| !n.is_empty() && !n.ends_with('/'))
+        .collect();
+    for name in names {
+        let mut file = zip.by_name(&format!("shader-replace/{name}")).map_err(|e| e.to_string())?;
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-        write_verified(&target, &bytes, hash, name)?;
+        let target = shader_dir.join(name);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        fs::write(&target, bytes).map_err(|e| e.to_string())?;
         changed = true;
     }
     Ok(changed)
