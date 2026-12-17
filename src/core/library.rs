@@ -1290,16 +1290,29 @@ mod tests {
         fs::write(win.join("dist/foo-launcher.exe"), "MZ").unwrap();
         fs::write(win.join("dist/foo.exe"), "MZ").unwrap();
         assert_eq!(detect_layout(&win), Layout::Exe { exe: "dist/foo.exe".into() });
-        // Linux-native AppImage package.
-        let linux = base.join("native");
-        fs::create_dir_all(&linux).unwrap();
-        fs::write(linux.join("SlaktarnVI.AppImage"), "ELF").unwrap();
-        assert_eq!(detect_layout(&linux), Layout::Native { file: "SlaktarnVI.AppImage".into() });
+        // Linux-native AppImage package (Unix-only, like the detector).
+        #[cfg(unix)]
+        {
+            let linux = base.join("native");
+            fs::create_dir_all(&linux).unwrap();
+            fs::write(linux.join("SlaktarnVI.AppImage"), "ELF").unwrap();
+            assert_eq!(detect_layout(&linux), Layout::Native { file: "SlaktarnVI.AppImage".into() });
+        }
         // A linux/run.sh package without larp.exe is a script, not a Larp build.
-        let script = base.join("script");
-        fs::create_dir_all(script.join("scripts")).unwrap();
-        fs::write(script.join("scripts/run.sh"), "#!/bin/sh\n").unwrap();
-        assert_eq!(detect_layout(&script), Layout::Script { script: "scripts/run.sh".into() });
+        #[cfg(unix)]
+        {
+            let script = base.join("script");
+            fs::create_dir_all(script.join("scripts")).unwrap();
+            fs::write(script.join("scripts/run.sh"), "#!/bin/sh\n").unwrap();
+            assert_eq!(detect_layout(&script), Layout::Script { script: "scripts/run.sh".into() });
+        }
+        #[cfg(windows)]
+        {
+            let script = base.join("script");
+            fs::create_dir_all(script.join("scripts")).unwrap();
+            fs::write(script.join("scripts/run.cmd"), "@echo off\n").unwrap();
+            assert_eq!(detect_layout(&script), Layout::Script { script: "scripts/run.cmd".into() });
+        }
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -1337,7 +1350,10 @@ mod tests {
         }
         let dest = base.join("install");
         let layout = install_package(&archive, &dest).unwrap();
+        #[cfg(unix)]
         assert_eq!(layout, Layout::Script { script: "linux/run.sh".into() });
+        #[cfg(windows)]
+        assert_eq!(layout, Layout::Exe { exe: "vodka.exe".into() });
         assert!(dest.join("linux/run.sh").is_file());
         assert!(!dest.join("vodka-linux-x86_64.tar").exists());
         let _ = fs::remove_dir_all(&base);
