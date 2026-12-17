@@ -126,6 +126,7 @@ fn chrome(window: &MainWindow, b: &mut Bridge) {
         "play" => icon::PLAY_CIRCLE,
         "smart" => icon::SPARKLE,
         "perf" => icon::GAUGE,
+        "toolkit" => icon::WRENCH,
         "video" => icon::MONITOR_PLAY,
         "library" => icon::BOOKS,
         "components" => icon::PUZZLE_PIECE,
@@ -144,7 +145,7 @@ fn chrome(window: &MainWindow, b: &mut Bridge) {
             };
             let group = match *id {
                 "play" | "smart" => "Launch",
-                "video" | "components" | "perf" => "Tune",
+                "video" | "components" | "perf" | "toolkit" => "Tune",
                 "library" | "saves" => "Builds",
                 _ => "System",
             };
@@ -227,7 +228,7 @@ fn chrome(window: &MainWindow, b: &mut Bridge) {
     ui.set_game_running(running);
     ui.set_game_time(s(app.game.as_ref().map(|g| clock(g.elapsed().as_secs())).unwrap_or_default()));
     let exe_ok = app.st.game_exe().is_some();
-    let can_play = !running && (exe_ok || app.st.library.active_install().map(|i| i.layout != Layout::Larp).unwrap_or(false));
+    let can_play = !running && exe_ok;
     ui.set_can_play(can_play);
     ui.set_play_hint(s(if exe_ok { "" } else { "Choose the game executable on the Play page first." }));
 
@@ -257,6 +258,7 @@ fn chrome(window: &MainWindow, b: &mut Bridge) {
 
     // Log drawer
     ui.set_show_log(app.st.prefs.show_log);
+    ui.set_log_query(s(&app.log_query));
     let lines = app.current_log();
     let title = match task {
         Some(t) if !t.logs.is_empty() => t.title.clone(),
@@ -264,10 +266,12 @@ fn chrome(window: &MainWindow, b: &mut Bridge) {
         _ => "Log".to_string(),
     };
     ui.set_log_title(s(&title));
-    let key = format!("{title}:{}", lines.first().map(String::as_str).unwrap_or(""));
+    let key = format!("{title}:{}:{}", app.log_query, lines.first().map(String::as_str).unwrap_or(""));
     if lines.len() != b.log_len || key != b.log_key {
-        let start = lines.len().saturating_sub(400);
-        let rows: Vec<LogLine> = lines[start..].iter().map(|l| LogLine { text: s(l), tone: line_tone(l) }).collect();
+        let q = app.log_query.trim().to_lowercase();
+        let shown: Vec<&String> = if q.is_empty() { lines.iter().collect() } else { lines.iter().filter(|l| l.to_lowercase().contains(&q)).collect() };
+        let start = shown.len().saturating_sub(400);
+        let rows: Vec<LogLine> = shown[start..].iter().map(|l| LogLine { text: s(l), tone: line_tone(l) }).collect();
         ui.set_log(b.lists.list("log", rows));
         b.log_len = lines.len();
         b.log_key = key;
@@ -335,6 +339,11 @@ fn page_title(app: &App) -> (&'static str, &'static str) {
         ("play", _) => ("Play", "Pre-flight, profile and launch."),
         ("smart", _) => ("Smart Tune", "Settings planned for this PC's render GPU and display."),
         ("perf", _) => ("Performance", "What every build and setting actually did on this PC."),
+        ("toolkit", "doctor") => ("Compatibility doctor", "Diagnose failures, check dependencies and try a fallback Proton."),
+        ("toolkit", "health") => ("Health & space", "Find broken builds, measure them and hard-link duplicate files."),
+        ("toolkit", "studio") => ("Mods & bundle", "Install mods/patch overlays, move settings between builds and export a setup bundle."),
+        ("toolkit", "sync") => ("Sync & sources", "Sync save snapshots with a folder and manage source subscriptions."),
+        ("toolkit", _) => ("Benchmark & reports", "Pick the fastest measured build and save a compatibility report."),
         ("video", "frames") => ("Frames & upscaling", "What renders, how it is upscaled and how many frames are generated."),
         ("video", "display") => ("Display & look", "Output size, window mode, HDR and the look of the picture."),
         ("video", "all") => ("All options", "Every option in settings.ini, with where its value comes from."),
@@ -457,6 +466,7 @@ fn page(window: &MainWindow, b: &mut Bridge) {
             _ => library(&ui, b),
         },
         "components" => components_page(&ui, b),
+        "toolkit" => toolkit_page(&ui, b),
         "saves" => saves_page(&ui, b),
         "settings" => settings(&ui, b),
         _ => help_page(&ui, b),
@@ -1164,6 +1174,10 @@ fn library(ui: &Ui, b: &mut Bridge) {
                 format!("{what}\n{saves_mode}\nData: {} · Cache: {}", path_text(&data), path_text(&cache))
             }),
             running,
+            wrapper: s(&i.wrapper),
+            proton: s(&i.proton),
+            pre_launch: s(&i.pre_launch),
+            post_launch: s(&i.post_launch),
         });
     }
     ui.set_installs(lists.list("installs", rows));
@@ -1179,18 +1193,41 @@ fn library(ui: &Ui, b: &mut Bridge) {
                 for r in list.iter().take(12) {
                     let key = format!("src:{}:{}", src.id, r.tag_name);
                     let ropen = app.open_releases.contains(&key);
+                    let os_now = Os::detect();
+                    let vendor = app.hw.vendor().to_string();
+                    let best = r
+                        .assets
+                        .iter()
+                        .filter(|a| a.is_package())
+                        .max_by_key(|a| a.fit(os_now, &vendor))
+                        .map(|a| a.name.clone());
                     let assets: Vec<AssetRow> = r
                         .assets
                         .iter()
-                        .filter(|a| !a.name.to_lowercase().contains("sha256"))
-                        .map(|a| AssetRow {
-                            name: s(&a.name),
-                            chips: lists.list(&format!("asset-chips:{key}:{}", a.name), vec![]),
-                            size: s(util::human_bytes(a.size)),
-                            best: false,
-                            action: s("lib-install"),
-                            arg: s(format!("{}|{}|{}", src.id, r.tag_name, a.name)),
-                            label: s("Install to library"),
+                        .filter(|a| a.is_package())
+                        .map(|a| {
+                            let mut c = vec![chip(builds::describe_os(a.os()), if a.os() == builds::BuildOs::Linux { GOOD } else { MUTED })];
+                            if a.flavor() != builds::Flavor::Generic {
+                                c.push(chip(a.flavor_label(), CYAN));
+                            }
+                            if matches!(a.kind(), builds::Kind::Update) {
+                                c.push(chip("UPDATE", CYAN));
+                            }
+                            if a.name.to_lowercase().ends_with(".exe") || a.name.to_lowercase().ends_with(".appimage") {
+                                c.push(chip("single file", ORANGE));
+                            }
+                            if Some(&a.name) == best.as_ref() {
+                                c.push(chip("recommended", GOOD));
+                            }
+                            AssetRow {
+                                name: s(&a.name),
+                                chips: lists.list(&format!("asset-chips:{key}:{}", a.name), c),
+                                size: s(util::human_bytes(a.size)),
+                                best: Some(&a.name) == best.as_ref(),
+                                action: s("lib-install"),
+                                arg: s(format!("{}|{}|{}", src.id, r.tag_name, a.name)),
+                                label: s("Install to library"),
+                            }
                         })
                         .collect();
                     let mut chips = Vec::new();
@@ -1225,6 +1262,10 @@ fn library(ui: &Ui, b: &mut Bridge) {
         if n > 0 {
             chips.push(chip(format!("{n} installed"), GOOD));
         }
+        chips.push(chip(format!("channel: {}", src.channel_or_all()), MUTED));
+        if src.auto_download {
+            chips.push(chip("auto-download", ACCENT));
+        }
         srows.push(SourceRow {
             id: s(&src.id),
             name: s(&src.name),
@@ -1235,7 +1276,9 @@ fn library(ui: &Ui, b: &mut Bridge) {
             loading,
             error: s(error),
             releases: lists.list(&format!("src-rel:{}", src.id), releases),
-            builtin: src.origin == Origin::Builtin,
+            builtin: false,
+            channel: s(src.channel_or_all()),
+            auto: src.auto_download,
         });
     }
     ui.set_sources(lists.list("sources", srows));
@@ -1282,6 +1325,17 @@ fn updates(ui: &Ui, b: &mut Bridge) {
             info.push(kv("Note", &b.note, false));
         }
     }
+    // Release notes of the next build, so updating is an informed choice.
+    if let Some(next) = app
+        .releases
+        .iter()
+        .find(|r| app.channel_ok(r) && build.as_ref().map(|b| builds::version_order(&r.tag_name) > builds::version_order(&b.tag)).unwrap_or(false) && app.best_asset(r, None).is_some())
+    {
+        let notes: Vec<String> = next.body.clone().unwrap_or_default().lines().map(str::trim).filter(|l| !l.is_empty()).take(8).map(str::to_string).collect();
+        if !notes.is_empty() {
+            info.push(kv(format!("New in {}", next.tag_name), notes.join(" · "), false));
+        }
+    }
     match &app.exe_verify {
         Some(Ok(true)) => chips.push(chip("verified", GOOD)),
         Some(Ok(false)) => chips.push(chip("larp.exe differs from BUILD.txt", WARN)),
@@ -1306,7 +1360,6 @@ fn updates(ui: &Ui, b: &mut Bridge) {
     ui.set_keep_downloads(app.st.prefs.keep_downloads);
     ui.set_upd_error(s(app.updates_error.clone().unwrap_or_default()));
     let installed = build.as_ref().map(|b| b.tag.clone());
-    let vendor = app.hw.vendor().to_string();
     let os = Os::detect();
     let mut rels = Vec::new();
     for r in app.releases.iter().filter(|r| app.channel_ok(r) || Some(&r.tag_name) == installed.as_ref()).take(15) {
@@ -1315,11 +1368,20 @@ fn updates(ui: &Ui, b: &mut Bridge) {
         let assets: Vec<AssetRow> = r
             .assets
             .iter()
-            .filter(|a| matches!(a.kind(), builds::Kind::Full | builds::Kind::Update))
-            .filter(|a| app.updates_all_flavors || Some(&a.name) == best.as_ref() || a.fit(os, &vendor) > 0)
+            .filter(|a| matches!(a.kind(), builds::Kind::Full | builds::Kind::Update | builds::Kind::Package))
+            .filter(|a| {
+                app.updates_all_flavors
+                    || Some(&a.name) == best.as_ref()
+                    || a.os() == builds::BuildOs::Other
+                    || (os == Os::Linux && a.os() == builds::BuildOs::Linux)
+                    || (os == Os::Windows && a.os() == builds::BuildOs::Windows)
+            })
             .map(|a| {
                 let mut c = vec![chip(format!("{:?}", a.kind()).to_uppercase(), if a.kind() == builds::Kind::Update { CYAN } else { MUTED })];
-                c.push(chip(format!("{:?}", a.os()), MUTED));
+                c.push(chip(builds::describe_os(a.os()), MUTED));
+                if a.flavor() != builds::Flavor::Generic {
+                    c.push(chip(a.flavor_label(), MUTED));
+                }
                 AssetRow {
                     name: s(&a.name),
                     chips: lists.list(&format!("upd-asset:{key}:{}", a.name), c),
@@ -1447,7 +1509,7 @@ fn portwatch_page(ui: &Ui, b: &mut Bridge) {
     let gpus = ["All", "AMD", "NVIDIA", "Intel", "Any"].map(String::from);
     ui.set_pw_gpus(lists.strings("pw-gpus", &gpus));
     ui.set_pw_gpu_index(gpus.iter().position(|g| g.to_lowercase() == app.portwatch_gpu).unwrap_or(0) as i32);
-    let tiers = ["All", "Native", "Emulator", "Translation", "Tool"].map(String::from);
+    let tiers = ["All", "Tracked", "Watchlist"].map(String::from);
     ui.set_pw_tiers(lists.strings("pw-tiers", &tiers));
     ui.set_pw_tier_index(tiers.iter().position(|t| t.to_lowercase() == app.portwatch_tier).unwrap_or(0) as i32);
     let sorts = ["PortWatch score", "Lab score", "Frame rate", "Stars", "Commits this week"].map(String::from);
@@ -1576,7 +1638,7 @@ fn portwatch_page(ui: &Ui, b: &mut Bridge) {
     )));
     let lab: Vec<LabRow> = ranked
         .iter()
-        .take(40)
+        .take(50)
         .enumerate()
         .map(|(i, l)| {
             let score = l.lab.as_ref().map(|x| x.score).unwrap_or(0.0);
@@ -2132,6 +2194,130 @@ fn settings(ui: &Ui, b: &mut Bridge) {
             ui.set_portable_placeholder(s(app.st.default_portable_root().display().to_string()));
         }
     }
+}
+
+fn tk_item(lists: &mut Lists, key: &str, title: impl Into<String>, chip_text: impl Into<String>, tone: i32, text: impl Into<String>, acts: Vec<Action>, url: String) -> InfoItem {
+    InfoItem {
+        title: s(title.into()),
+        chips: lists.list(&format!("tk-chip:{key}"), vec![chip(chip_text.into(), tone)]),
+        text: s(text.into()),
+        actions: lists.list(&format!("tk-act:{key}"), acts),
+        url: s(url),
+    }
+}
+
+fn toolkit_page(ui: &Ui, b: &mut Bridge) {
+    let app = &b.app;
+    let lists = &mut b.lists;
+    let mut items: Vec<InfoItem> = Vec::new();
+    let mut empty = String::new();
+    let head: String;
+    let note: String;
+    match app.sub.as_str() {
+        "doctor" => {
+            head = "Crash diagnosis from the last session and the tools this PC needs.".into();
+            note = "local checks".into();
+            let failure = app.last_failure.clone().or_else(|| app.game.as_ref().and_then(|g| g.failed.clone()));
+            let tail: Vec<String> = if !app.last_tail.is_empty() { app.last_tail.clone() } else { app.game.as_ref().map(|g| g.tail.iter().cloned().collect()).unwrap_or_default() };
+            for (i, row) in crate::core::toolkit::diagnose_crash(failure.as_deref(), &tail).into_iter().enumerate() {
+                let tone = match row.chips.first().map(String::as_str) {
+                    Some("found") => BAD,
+                    Some("idle") => MUTED,
+                    Some("check log") => WARN,
+                    _ => CYAN,
+                };
+                let mut acts = Vec::new();
+                if let Some((label, act, arg)) = row.action {
+                    acts.push(action(label, icon::WRENCH, act, arg, 0, true));
+                }
+                items.push(tk_item(lists, &format!("doc:{i}"), row.title, row.chips.join(""), tone, row.text, acts, String::new()));
+            }
+            for (i, row) in crate::core::toolkit::dependencies(&app.st, &app.hw).into_iter().enumerate() {
+                let tone = if row.chips.first().map(String::as_str) == Some("ok") { GOOD } else { WARN };
+                items.push(tk_item(lists, &format!("dep:{i}"), row.title, row.chips.join(""), tone, row.text.clone(), vec![action("Copy fix", icon::COPY, "copy-text", row.text, 0, true)], String::new()));
+            }
+        }
+        "health" => {
+            head = "Missing folders, unknown layouts, duplicate entries and per-build sizes.".into();
+            note = format!("{} build(s)", app.st.library.installs.len());
+            let findings = crate::core::toolkit::health(&app.st);
+            if findings.is_empty() && app.st.library.installs.is_empty() {
+                empty = "No builds in the library yet.".into();
+            }
+            for (i, f) in findings.into_iter().enumerate() {
+                let tone = if f.level == "duplicate" { WARN } else { BAD };
+                let acts = f.action.map(|(label, act, arg)| vec![action(label, icon::CHECK, act, arg, 0, true)]).unwrap_or_default();
+                items.push(tk_item(lists, &format!("health:{i}"), f.title, f.level, tone, f.detail, acts, String::new()));
+            }
+            for (i, (name, bytes)) in crate::core::toolkit::space_breakdown(&app.st).into_iter().enumerate() {
+                items.push(tk_item(lists, &format!("space:{i}"), format!("Space · {name}"), util::human_bytes(bytes), VIOLET, "Files in this build folder. Identical files across builds can be hard-linked to reclaim duplicate space.", vec![], String::new()));
+            }
+            items.push(tk_item(lists, "dedupe", "Hard-link duplicate files", "optimizer", CYAN, "Scans every library build, writes a SHA-256 check, and replaces byte-identical copies with hard links. Originals are never deleted; if linking fails the file is left untouched.", vec![action("Deduplicate library", icon::COPY, "space-dedupe", "", 4, !app.task_running())], String::new()));
+        }
+        "studio" => {
+            head = "Mods/patch overlays, per-build settings migration, source builds and portable setup bundles.".into();
+            note = "project-local".into();
+            let active = app.st.library.active_install().cloned();
+            items.push(tk_item(lists, "bundle", "Portable setup bundle", "export / import", CYAN, "One JSON file with sources, build profiles (Proton, wrapper, command, env, hooks), launcher settings and active settings.ini. GitHub tokens are never included, and import keeps this PC's paths/account.", vec![action("Export bundle…", icon::FLOPPY_DISK, "bundle-export", "", 0, true), action("Import bundle…", icon::DOWNLOAD_SIMPLE, "bundle-import", "", 0, true)], String::new()));
+            if let Some(i) = &active {
+                items.push(tk_item(lists, "mods-add", "Mods & patch overlays", "active build", CYAN, format!("Overlays for {}. Each archive is stored and hash-checked; enabling copies its files into the build and backs up replaced files so disabling restores them.", i.name), vec![action("Add mod archive…", icon::PLUS, "mod-add", &i.id, 4, true)], String::new()));
+                let mods = crate::core::toolkit::list_mods(&app.st, &i.id);
+                if mods.is_empty() {
+                    items.push(tk_item(lists, "mods-none", format!("No mods for {}", i.name), "empty", MUTED, "Add a mod archive from Toolkit → Mods & bundle or the active build's Launch settings.", vec![], String::new()));
+                }
+                for (n, m) in mods.into_iter().enumerate() {
+                    let acts = vec![
+                        action(if m.enabled { "Disable" } else { "Enable" }, if m.enabled { icon::X } else { icon::CHECK }, "mod-toggle", format!("{}|{}|{}", i.id, m.id, if m.enabled { 0 } else { 1 }), if m.enabled { 2 } else { 4 }, true),
+                        action("Remove", icon::TRASH, "mod-remove", format!("{}|{}", i.id, m.id), 3, true),
+                    ];
+                    items.push(tk_item(lists, &format!("mod:{n}"), format!("Mod · {}", m.name), if m.enabled { "enabled" } else { "disabled" }, if m.enabled { GOOD } else { MUTED }, format!("{} file(s) · hash {} · {}", m.files, m.hash, path_text(&m.dir)), acts, String::new()));
+                }
+            }
+            for (n, i) in app.st.library.installs.iter().enumerate() {
+                let is_source = matches!(i.layout, Layout::Source { .. }) || matches!(i.kind, InstallKind::Clone { .. });
+                if is_source {
+                    let prereqs = crate::core::toolkit::build_prereqs(i);
+                    let missing: Vec<String> = prereqs.iter().filter(|p| !p.1).map(|p| p.0.clone()).collect();
+                    let text = if prereqs.is_empty() { "No recognised build script yet; check build.sh / Cargo.toml / CMakeLists.txt or set a start command.".into() } else if missing.is_empty() { format!("Prerequisites ready: {}.", prereqs.iter().map(|p| p.0.clone()).collect::<Vec<_>>().join(", ")) } else { format!("Missing: {}. Tools: {}.", missing.join(", "), prereqs.iter().map(|p| format!("{} → {}", p.0, p.2)).collect::<Vec<_>>().join("; ")) };
+                    let mut acts = Vec::new();
+                    if crate::app::ops::build_method(i).is_some() {
+                        acts.push(action("Build now", icon::HAMMER, "build-install", &i.id, 4, !app.task_running()));
+                    }
+                    items.push(tk_item(lists, &format!("src:{n}"), format!("Source build · {}", i.name), if missing.is_empty() { "ready" } else { "needs tools" }, if missing.is_empty() { GOOD } else { WARN }, text, acts, String::new()));
+                } else if app.st.library.active.as_deref() != Some(i.id.as_str()) {
+                    items.push(tk_item(lists, &format!("mig:{n}"), format!("Copy settings here · {}", i.name), "migrate", CYAN, "Copy the active build's settings.ini and launcher profile into this build.", vec![action("Copy active settings", icon::COPY, "migrate-settings", &i.id, 0, true)], String::new()));
+                }
+            }
+        }
+        "sync" => {
+            head = "Sync save backup snapshots both ways with a folder (a synced drive or cloud folder) and manage source subscriptions.".into();
+            note = if app.st.prefs.save_sync_dir.trim().is_empty() { "no folder".into() } else { path_text(&util::expand_path(&app.st.prefs.save_sync_dir)) };
+            let backups = crate::core::saves::list_backups(&app.st);
+            items.push(tk_item(lists, "sync-row", "Save snapshots sync", if app.st.prefs.save_sync_dir.trim().is_empty() { "not set" } else { "ready" }, if app.st.prefs.save_sync_dir.trim().is_empty() { WARN } else { GOOD }, format!("{} local backup(s). Newer zip snapshots win; nothing is deleted.", backups.len()), vec![action("Choose folder…", icon::FOLDER_OPEN, "save-sync-pick", "", 0, true), action("Sync now", icon::ARROWS_CLOCKWISE, "save-sync-now", "", 4, true), action("Snapshot now", icon::ARCHIVE_BOX, "save-snapshot", "", 0, true)], String::new()));
+            for (n, src) in app.st.library.sources.iter().enumerate() {
+                items.push(tk_item(lists, &format!("sub:{n}"), format!("Subscription · {}", src.name), src.channel_or_all(), CYAN, format!("{} · channel {} · auto-download {} · {}", src.repo, src.channel_or_all(), if src.auto_download { "on" } else { "off" }, if src.auto_download { "newest matching release installs beside the current one when checked" } else { "manual installs only" }), vec![action("Change channel", icon::BROADCAST, "source-channel", &src.id, 0, true), action(if src.auto_download { "Auto: on" } else { "Auto: off" }, icon::DOWNLOAD_SIMPLE, "source-auto", &src.id, 0, true), action("Open sources", icon::BOOKS, "go", "library|builds", 0, true)], String::new()));
+            }
+        }
+        _ => {
+            head = "Compare measured sessions, pick the fastest build and save a compatibility report for the community.".into();
+            note = format!("{} session(s)", app.st.prefs.sessions.len());
+            if let Some((id, text)) = crate::core::toolkit::bench_recommendation(&app.st) {
+                items.push(tk_item(lists, "bench-best", "Measured leader", "recommended", GOOD, text, vec![action("Use this build", icon::CHECK, "activate-install", &id, 4, app.game.is_none())], String::new()));
+            } else {
+                items.push(tk_item(lists, "bench-none", "No benchmark comparison yet", "no sessions", MUTED, "Run a benchmark on one or more builds from the Performance page; the fastest average fps build will be recommended here.", vec![action("Run benchmark", icon::GAUGE, "benchmark", "", 4, app.game.is_none())], String::new()));
+            }
+            let report = crate::core::toolkit::report_markdown(&app.st, &app.hw, app.last_failure.as_deref(), &app.last_tail);
+            items.push(tk_item(lists, "report", "Compatibility report", "ready", CYAN, "Hardware, build, Proton, failure reason and the last log lines. Copies it and saves a markdown file; the external button opens a pre-filled GitHub issue.", vec![action("Save & copy report", icon::COPY, "tk-report", "", 4, true)], crate::core::toolkit::report_url(&report)));
+            items.push(tk_item(lists, "logb", "Launcher log bundle", "ready", MUTED, "Saves the current launcher/game log with build and Proton details for a bug report.", vec![action("Save log bundle", icon::FLOPPY_DISK, "log-bundle", "", 0, true)], String::new()));
+            items.push(tk_item(lists, "cmd", "Command preview", "composer", CYAN, "Preview the exact launch command, working folder and environment with the active build's wrapper/proton/extra flags.", vec![action("Preview on Play page", icon::TERMINAL, "preview-plan", "", 0, true)], String::new()));
+        }
+    }
+    ui.set_tk_head(s(head));
+    ui.set_tk_note(s(note));
+    ui.set_tk_empty(s(empty));
+    ui.set_tk_items(lists.list("tk-items", items));
+    let none: Vec<Action> = Vec::new();
+    ui.set_tk_actions(lists.list("tk-actions", none));
 }
 
 fn help_page(ui: &Ui, b: &mut Bridge) {

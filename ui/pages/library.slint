@@ -86,6 +86,13 @@ component Builds inherits VerticalLayout {
                     }
                     Muted { text: b.storage-info; }
                     Rectangle { height: 4px; }
+                    Muted { text: "Command wrapper prefix (e.g. gamemoderun mangohud), empty = none"; }
+                    LineEdit { text: b.wrapper; placeholder-text: "gamemoderun mangohud"; accepted(t) => { Ui.act("install-setting", b.id + "|wrapper|" + t); } }
+                    Muted { text: "Proton override folder (empty = launcher default)"; }
+                    LineEdit { text: b.proton; placeholder-text: "path to a Proton folder"; accepted(t) => { Ui.act("install-setting", b.id + "|proton|" + t); } }
+                    Muted { text: "Pre-launch command and post-exit command (shell)"; }
+                    LineEdit { text: b.pre-launch; placeholder-text: "before the game starts"; accepted(t) => { Ui.act("install-setting", b.id + "|pre|" + t); } }
+                    LineEdit { text: b.post-launch; placeholder-text: "after the game exits"; accepted(t) => { Ui.act("install-setting", b.id + "|post|" + t); } }
                     Muted { text: "Start command (empty = by layout; {game} and {dir} are substituted)"; }
                     LineEdit { text: b.command; placeholder-text: "e.g. ./run.sh {game}"; accepted(t) => { Ui.act2("install-command", b.id, t); } }
                     Muted { text: "Environment (KEY=value per line), saved when you press Save"; }
@@ -137,8 +144,10 @@ component Builds inherits VerticalLayout {
                     }
                     Rectangle { horizontal-stretch: 1; }
                     VerticalLayout { alignment: center; Btn { icon: Icon.arrow-clockwise; small: true; kind: 2; clicked => { Ui.act("fetch-source", s.id); } } }
+                    VerticalLayout { alignment: center; Btn { text: s.channel; small: true; kind: 2; clicked => { Ui.act("source-channel", s.id); } } }
+                    VerticalLayout { alignment: center; Btn { text: s.auto ? "Auto ✓" : "Auto"; small: true; kind: s.auto ? 4 : 2; clicked => { Ui.act("source-auto", s.id); } } }
                     VerticalLayout { alignment: center; Btn { text: "Clone"; icon: Icon.git-branch; small: true; enabled: !Ui.busy; clicked => { Ui.act("clone-source", s.id); } } }
-                    if !s.builtin: VerticalLayout { alignment: center; Btn { text: "Remove"; small: true; kind: 2; clicked => { Ui.act("remove-source", s.id); } } }
+                    if true: VerticalLayout { alignment: center; Btn { text: "Remove"; small: true; kind: 2; clicked => { Ui.act("remove-source", s.id); } } }
                 }
             }
             if s.open: VerticalLayout {
@@ -148,6 +157,7 @@ component Builds inherits VerticalLayout {
                 if s.loading: Muted { text: "Reading releases…"; }
                 if s.error != "": Text { text: s.error; color: Theme.bad; font-size: 12px; wrap: word-wrap; }
                 if !s.loading && s.error == "" && s.releases.length == 0: Muted { text: "No releases published: clone it to get the source."; }
+                if s.releases.length > 0: Muted { text: "Every package is listed so you can pick one; Windows packages run through Proton on Linux. Set a start command or environment in the build's Launch settings if the detected layout is not what you want."; }
                 ReleaseList { releases: s.releases; }
             }
         }
@@ -486,16 +496,16 @@ component PortWatch inherits VerticalLayout {
         }
     }
     if Ui.pw-view == "lab": Card {
-        title: "PortWatch Lab";
-        subtitle: Ui.lab-head;
-        icon: Icon.flask;
-        inner-spacing: 10px;
-        if Ui.lab.length == 0: Muted { text: "No Lab builds yet. Update the tracker above to fetch them."; }
-        if Ui.lab.length > 0: LabTable { }
-        if Ui.lab.length > 0: Muted {
-            text: "“Add to sources” adds that row's repository to Library › Sources, where you can install its newest release. A build with no repository has nothing to add.";
-            font-size: 12px;
-        }
+    title: "PortWatch Lab";
+    subtitle: Ui.lab-head;
+    icon: Icon.flask;
+    inner-spacing: 10px;
+    if Ui.lab.length == 0: Muted { text: "No Lab builds yet. Update the tracker above to fetch them."; }
+    if Ui.lab.length > 0: LabTable { }
+    if Ui.lab.length > 0: Muted {
+        text: "“Add to sources” adds that row's repository to Library › Sources, where every release package is listed so you can choose one (Windows packages run through Proton on Linux), or set a custom start command and environment under the build's Launch settings.";
+        font-size: 12px;
+    }
     }
     if Ui.pw-view == "more" && Ui.pw-candidates.length > 0: Card {
         title: "New candidates";

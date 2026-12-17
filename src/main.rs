@@ -161,7 +161,14 @@ fn main() {
     if args.iter().any(|a| a == "--print-plan") {
         let st = State::load();
         let env = EnvFile::load(&st.linux_env);
-        match launch::plan(&st, &env) {
+        let generic = st.library.active_install().filter(|i| i.layout != library::Layout::Larp || !i.command.trim().is_empty()).cloned();
+        let wrapper = st.library.active_install().map(|i| i.wrapper.clone()).unwrap_or_default();
+        let planned = match &generic {
+            Some(install) => launch::plan_generic(&st, &env, install),
+            None => launch::plan(&st, &env),
+        }
+        .map(|p| launch::apply_wrapper(p, &wrapper));
+        match planned {
             Ok(plan) => {
                 println!("{}", plan.command_preview());
                 println!("cwd: {}", plan.dir.as_ref().map(|d| d.display().to_string()).unwrap_or_default());
@@ -190,14 +197,14 @@ fn main() {
                         if release.prerelease { "test  " } else { "stable" }
                     );
                     for asset in &release.assets {
-                        if matches!(asset.kind(), builds::Kind::Full | builds::Kind::Update) {
+                        if asset.is_package() {
                             println!(
                                 "    {:<58} {:>9}  {} / {} / {}",
                                 asset.name,
                                 asset.human_size(),
                                 builds::describe_os(asset.os()),
                                 asset.flavor_label(),
-                                if asset.kind() == builds::Kind::Full { "FULL" } else { "UPDATE" }
+                                format!("{:?}", asset.kind()).to_uppercase()
                             );
                         }
                     }

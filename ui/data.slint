@@ -13,8 +13,8 @@ export struct Goal { id: string, label: string, icon: string, blurb: string }
 export struct Rec { key: string, label: string, reason: string, group: string, first: bool, now: string, new: string, same: bool, supported: bool }
 export struct AssetRow { name: string, chips: [Chip], size: string, best: bool, action: string, arg: string, label: string }
 export struct Release { title: string, subtitle: string, chips: [Chip], open: bool, key: string, rows: [AssetRow], note: string }
-export struct InstallRow { id: string, name: string, path: string, chips: [Chip], git: string, active: bool, actions: [Action], expanded: bool, command: string, env: string, storage: string, storage-info: string, running: bool }
-export struct SourceRow { id: string, name: string, repo: string, chips: [Chip], open: bool, note: string, loading: bool, error: string, releases: [Release], builtin: bool }
+export struct InstallRow { id: string, name: string, path: string, chips: [Chip], git: string, active: bool, actions: [Action], expanded: bool, command: string, env: string, storage: string, storage-info: string, running: bool, wrapper: string, proton: string, pre-launch: string, post-launch: string }
+export struct SourceRow { id: string, name: string, repo: string, chips: [Chip], open: bool, note: string, loading: bool, error: string, releases: [Release], builtin: bool, channel: string, auto: bool }
 export struct FileRow { name: string, size: string, info: string, path: string, actions: [Action] }
 export struct Project { id: string, rank: int, name: string, dim: bool, tone: int, chips: [Chip], sub: string, progress: float, progress-text: string, stats: [Chip], stats-text: string, expanded: bool, details: string, milestones: [Stat], links: [Link], actions: [Action] }
 // One row of the PortWatch Lab table. Each figure is its own cell so the
@@ -169,6 +169,14 @@ export global Ui {
     in property <string> library-size;
     in property <[Action]> library-actions;
     in property <bool> shallow-clones;
+
+    // ---- toolkit
+    in property <[InfoItem]> tk-items;
+    in property <string> tk-empty;
+    in property <string> tk-head;
+    in property <[Action]> tk-actions;
+    in property <string> tk-note;
+    in property <string> log-query;
 
     // ---- updates
     in property <bool> upd-has-build;

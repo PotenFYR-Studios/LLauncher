@@ -5,6 +5,28 @@ All notable changes to LLauncher are documented here. Format based on
 [SemVer](https://semver.org/). GitHub release notes are generated from
 Conventional Commits by `.github/scripts/changelog.sh`.
 
+## [Unreleased]
+
+### Added
+
+- **Toolkit page** (Tune → Toolkit) with five tabs: Compatibility doctor, Health & space, Mods & bundle, Sync & sources, and Benchmark & reports.
+- **Compatibility doctor**: diagnoses the last failed launch from its log tail, checks for `umu-run`, Proton, archive tools, PowerShell, Vulkan and git, and offers a one-click fallback Proton override plus per-build Proton/wrapper/pre-launch/post-exit settings.
+- **Library health & space optimizer**: flags missing build folders/start files, duplicate paths and unknown layouts with one-click re-detection, shows per-build sizes, and hard-links byte-identical files (SHA-256 checked) across builds.
+- **Mod / patch overlays**: installs mod archives per build, stores them with a hash, toggles them on/off, backs up replaced files and restores originals on disable/remove.
+- **Portable setup bundle export/import** (`launcher-bundle.json`): carries sources, build profiles, launcher settings and active `settings.ini`, excluding GitHub tokens and keeping this PC's local paths/account on import.
+- **Save sync & snapshots**: sync save backup zips both ways with a chosen folder, newest wins, and create on-demand snapshots.
+- **Source subscriptions**: per-source stable/test/all channel and automatic download of the newest matching release.
+- **Side-by-side variants**: installing another package of the same tag (different platform/asset) creates its own library entry/folder instead of overwriting the first.
+- **Benchmark leader & compatibility reports**: recommends the highest measured average-fps build with one-click activation, saves/copies a markdown compatibility report, opens a pre-filled GitHub issue, and saves/search-filters log bundles.
+- **Release notes on updates** and **pre/post-exit hook commands** per build.
+- **Cmake source builds** are detected and built from the Toolkit/Library source build flow.
+
+### Changed
+
+- Built-in LarpCity is no longer a fixed favourite source; old built-in entries are removed on load and every source can be removed.
+- Universal layout detection covers nested folders, Windows exes, Linux AppImages, scripts and single-file packages; Windows packages stay selectable on Linux through Proton.
+- Asset chooser lists every installable package with platform/flavour/recommended chips, verifies GitHub digests or companion `.sha256` files, and keeps Update notes visible.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added

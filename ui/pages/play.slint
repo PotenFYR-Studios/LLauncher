@@ -173,8 +173,9 @@ export component PlayPage inherits VerticalLayout {
             ChipView { text: Ui.checks-failing == 0 ? "Ready to launch" : Ui.checks-failing + " to fix"; tone: Ui.checks-failing == 0 ? 1 : 2; }
             Rectangle { horizontal-stretch: 1; }
             Btn { text: "Re-check"; icon: Icon.arrow-clockwise; small: true; clicked => { Ui.act("recheck", ""); } }
-            Btn { text: "Resolve environment"; icon: Icon.terminal; small: true; clicked => { Ui.act("resolve-env", ""); } }
-            if Ui.is-linux: Btn { text: "Run setup.sh"; icon: Icon.wrench; small: true; clicked => { Ui.act("run-setup", ""); } }
+            Btn { text: "Preview command"; icon: Icon.terminal; small: true; clicked => { Ui.act("preview-plan", ""); } }
+            if Ui.is-larp: Btn { text: "Resolve environment"; icon: Icon.terminal; small: true; clicked => { Ui.act("resolve-env", ""); } }
+            if Ui.is-larp && Ui.is-linux: Btn { text: "Run setup.sh"; icon: Icon.wrench; small: true; clicked => { Ui.act("run-setup", ""); } }
         }
         for c in Ui.checks: HorizontalLayout {
             spacing: 12px;

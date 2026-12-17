@@ -5,6 +5,7 @@ import { ScrollView, ListView } from "std-widgets.slint";
 import { Theme, Chip, NavEntry, LogLine } from "theme.slint";
 import { Icon } from "icons.slint";
 import { Btn, ChipView, Dot, IconText, Muted, SegTabs, Banner } from "widgets.slint";
+import { LineEdit } from "controls.slint";
 import { Ui } from "data.slint";
 import { PlayPage } from "pages/play.slint";
 import { SmartPage } from "pages/smart.slint";
@@ -13,6 +14,7 @@ import { VideoPage } from "pages/video.slint";
 import { LibraryPage } from "pages/library.slint";
 import { ComponentsPage } from "pages/components.slint";
 import { SavesPage } from "pages/saves.slint";
+import { ToolkitPage } from "pages/toolkit.slint";
 import { SettingsPage } from "pages/settings.slint";
 import { HelpPage } from "pages/help.slint";
 
@@ -381,7 +383,9 @@ component LogPanel inherits Rectangle {
             spacing: 10px;
             Text { text: "Log"; font-size: 13px; font-weight: 600; color: Theme.text; vertical-alignment: center; }
             Muted { text: Ui.log-title; horizontal-stretch: 1; }
+            LineEdit { width: 190px; text: Ui.log-query; placeholder-text: "Filter log…"; accepted(t) => { Ui.text-changed("log-query", t); } }
             Btn { text: "Copy"; icon: Icon.copy; small: true; kind: 2; clicked => { Ui.act("log-copy", ""); } }
+            Btn { text: "Bundle"; icon: Icon.archive-box; small: true; kind: 2; clicked => { Ui.act("log-bundle", ""); } }
             Btn { text: "Clear"; small: true; kind: 2; clicked => { Ui.act("log-clear", ""); } }
             Btn { text: "Hide"; small: true; kind: 2; clicked => { Ui.act("log-hide", ""); } }
         }
@@ -585,6 +589,7 @@ export component MainWindow inherits Window {
                     if Ui.page == "library": LibraryPage { }
                     if Ui.page == "components": ComponentsPage { }
                     if Ui.page == "saves": SavesPage { }
+    if Ui.page == "toolkit": ToolkitPage { }
                     if Ui.page == "settings": SettingsPage { }
                     if Ui.page == "help": HelpPage { }
                 }

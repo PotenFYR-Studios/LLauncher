@@ -187,6 +187,8 @@ On Linux, the game runs through Proton via `umu-run`, using the same scripts and
 | 💾 | **Saves** | One shared save vault with automatic and scheduled backups, an optional second backup folder, plus restore, export and import. |
 | 📈 | **Performance** | A page of its own: every session on one chart, average and 5%-low fps per build, a timed **benchmark** for fair comparisons, a CSV export, and what Smart Tune has learned so far. |
 | 🩺 | **Crash reports** | Detects crashes from the exit code and the log (Proton often exits with code 0) and prepares a report ready to copy. |
+| 🧰 | **Toolkit** | Compatibility doctor with fallback Proton, dependency checks, library health scan, space optimizer, mod/patch overlays, portable setup bundle export/import, save-folder sync, source subscriptions, benchmark leader and compatibility reports. |
+| 🪟 | **Every build layout** | Larp, script, Window exe through Proton on Linux, Linux AppImages and single-file packages; nested/wrapper folders are detected automatically and Windows packages stay selectable on Linux. |
 | 🔔 | **Notifications** | Desktop notifications for build updates, finished installs, crashes and a nearly full disk. |
 | 🔁 | **Resilient downloads** | Interrupted downloads resume where they stopped and retry automatically. |
 | 🛡️ | **Safety checks** | Never deletes the game, your saves or a running build. Detects games started outside the launcher and stops hung ones. |

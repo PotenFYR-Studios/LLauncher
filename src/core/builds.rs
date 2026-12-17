@@ -68,6 +68,9 @@ pub struct Asset {
     pub name: String,
     pub size: u64,
     pub browser_download_url: String,
+    /// GitHub's own `sha256:...` digest, when the upload has one.
+    #[serde(default)]
+    pub digest: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -89,20 +92,43 @@ pub enum Flavor {
 pub enum Kind {
     Full,
     Update,
+    /// A portable package without a FULL/UPDATE label (most PortWatch builds).
+    Package,
+    /// An installer wizard, not something the launcher can run directly.
+    Installer,
     Sums,
     Other,
+}
+
+impl Kind {
+    /// A package that can be installed and run by the launcher.
+    pub fn package(self) -> bool {
+        matches!(self, Kind::Full | Kind::Update | Kind::Package)
+    }
 }
 
 impl Asset {
     pub fn os(&self) -> BuildOs {
         let n = self.name.to_lowercase();
-        if n.contains("linux") {
+        if n.contains("linux") || n.contains("appimage") || n.contains("flatpak") {
             BuildOs::Linux
-        } else if n.contains("windows") || n.contains("win64") {
+        } else if n.contains("windows")
+            || n.contains("win64")
+            || n.contains("win32")
+            || n.contains("win-x64")
+            || n.contains("win_x64")
+            || n.ends_with(".exe")
+            || n.ends_with(".msi")
+        {
             BuildOs::Windows
         } else {
             BuildOs::Other
         }
+    }
+
+    fn archive(&self) -> bool {
+        let n = self.name.to_lowercase();
+        [".zip", ".7z", ".rar", ".tar.gz", ".tar.xz", ".tar.bz2", ".tgz"].iter().any(|e| n.ends_with(e))
     }
 
     pub fn flavor(&self) -> Flavor {
@@ -120,15 +146,38 @@ impl Asset {
 
     pub fn kind(&self) -> Kind {
         let n = self.name.to_uppercase();
-        if n.contains("SHA256SUMS") {
+        let l = self.name.to_lowercase();
+        if n.contains("SHA256SUMS")
+            || l.ends_with(".sha256")
+            || l.ends_with(".sha256sum")
+            || l.ends_with(".sig")
+        {
             Kind::Sums
-        } else if n.contains("FULL") {
-            Kind::Full
-        } else if n.contains("UPDATE") {
+        } else if [".txt", ".json", ".yml", ".yaml", ".md", ".pdb", ".sbom"].iter().any(|e| l.ends_with(e)) {
+            Kind::Other
+        } else if l.contains("source-")
+            || l.contains("-source.")
+            || l.contains("diagnostic")
+            || l.contains("symbols")
+        {
+            Kind::Other
+        } else if n.contains("UPDATE") && self.archive() {
             Kind::Update
+        } else if n.contains("FULL") && self.archive() {
+            Kind::Full
+        } else if l.ends_with(".msi")
+            || (l.ends_with(".exe") && (l.contains("setup") || l.contains("installer") || l.contains("install-")))
+        {
+            Kind::Installer
+        } else if self.archive() || l.ends_with(".exe") || l.ends_with(".appimage") {
+            Kind::Package
         } else {
             Kind::Other
         }
+    }
+
+    pub fn is_package(&self) -> bool {
+        self.kind().package()
     }
 
     pub fn human_size(&self) -> String {
@@ -146,16 +195,15 @@ impl Asset {
         }
     }
 
-    /// 0..=100: how well this asset fits this machine.
+    /// 0..=100: how well this asset fits this machine. A Windows package
+    /// stays usable on Linux through Proton, just ranked below a native one.
     pub fn fit(&self, os: Os, vendor: &str) -> i32 {
-        let mut score = 0;
-        if (os == Os::Linux && self.os() == BuildOs::Linux)
-            || (os == Os::Windows && self.os() == BuildOs::Windows)
-        {
-            score += 50;
-        } else {
-            score -= 50;
-        }
+        let mut score = match (os, self.os()) {
+            (Os::Linux, BuildOs::Linux) | (Os::Windows, BuildOs::Windows) => 50,
+            (Os::Linux, BuildOs::Windows) => 25,
+            (_, BuildOs::Other) => 15,
+            _ => -25,
+        };
         let vendor = vendor.to_lowercase();
         // Unflavoured Windows packages are the NVIDIA default build.
         let (flavor_score, flavor_ok) = match self.flavor() {
@@ -170,12 +218,11 @@ impl Asset {
         if flavor_ok {
             score += flavor_score;
         } else {
-            score -= 25;
+            score -= 15;
         }
         match self.kind() {
-            Kind::Full => score += 10,
-            Kind::Update => score += 8,
-            _ => {}
+            Kind::Full | Kind::Update | Kind::Package => {}
+            _ => score -= 10,
         }
         score
     }
@@ -710,7 +757,7 @@ mod tests {
     use super::*;
 
     fn asset(name: &str) -> Asset {
-        Asset { name: name.into(), size: 1, browser_download_url: String::new() }
+        Asset { name: name.into(), size: 1, browser_download_url: String::new(), digest: None }
     }
 
     #[test]
@@ -727,6 +774,17 @@ mod tests {
 
         assert_eq!(asset("SHA256SUMS.txt").kind(), Kind::Sums);
         assert_eq!(asset("larp-v1.3.1-arc-rc.3-windows-arc-FULL.zip").flavor(), Flavor::Arc);
+
+        // PortWatch packages: unlabelled win64 zips, single exes, AppImages.
+        let vodka = asset("vodka-rdna-win64.zip");
+        assert_eq!(vodka.kind(), Kind::Package);
+        assert_eq!(vodka.os(), BuildOs::Windows);
+        assert!(vodka.fit(Os::Linux, "amd") > 0, "Windows package stays usable on Linux");
+        assert_eq!(asset("SlaktarnVI.AppImage").os(), BuildOs::Linux);
+        assert_eq!(asset("SlaktarnVI.AppImage").kind(), Kind::Package);
+        assert_eq!(asset("Tequesta-Setup-0.1.9.exe").kind(), Kind::Installer);
+        assert_eq!(asset("ReVIve-AMD-dev.zip.sha256").kind(), Kind::Sums);
+        assert_eq!(asset("port-gellhorn-source-0.13.1.zip").kind(), Kind::Other);
     }
 
     #[test]

@@ -30,6 +30,7 @@ pub const PAGES: &[(&str, &str, &[(&str, &str)])] = &[
     ("components", "Components", &[]),
     ("perf", "Performance", &[]),
     ("library", "Library", &[("builds", "Builds"), ("updates", "Updates"), ("portwatch", "PortWatch")]),
+    ("toolkit", "Toolkit", &[("doctor", "Doctor"), ("health", "Health & space"), ("studio", "Mods & bundle"), ("sync", "Sync & sources"), ("bench", "Bench & reports")]),
     ("saves", "Saves", &[]),
     ("settings", "Settings", &[("launcher", "Launcher"), ("accounts", "Accounts"), ("storage", "Storage"), ("tools", "Tools")]),
     ("help", "Help", &[]),
@@ -92,6 +93,9 @@ pub struct GameSession {
     pub stopped_by_user: bool,
     /// A benchmark run ends itself at this moment.
     pub bench_until: Option<Instant>,
+    /// Shell command run after the game exits.
+    pub post: String,
+    pub post_done: bool,
 }
 
 impl GameSession {
@@ -128,7 +132,7 @@ impl GameSession {
         if let Some(stderr) = runner.child.stderr.take() {
             pipe(Box::new(stderr), tx, waker);
         }
-        Ok(Self { runner, rx, status: None, fps: Vec::new(), tail: Default::default(), failed: None, stopped_by_user: false, bench_until: None })
+        Ok(Self { runner, rx, status: None, fps: Vec::new(), tail: Default::default(), failed: None, stopped_by_user: false, bench_until: None, post: String::new(), post_done: false })
     }
 
     pub fn poll(&mut self, log: &mut Vec<String>) -> bool {
@@ -289,6 +293,10 @@ pub enum Pick {
     ProfileImport,
     BackupCopyDir,
     PerfExport,
+    BundleExport,
+    BundleImport,
+    ModPath(String),
+    SaveSyncDir,
 }
 
 /// Requests for the window, carried out by the UI layer.
@@ -380,6 +388,10 @@ pub struct App {
     pub after_task: Option<AfterTask>,
     pub game: Option<GameSession>,
     pub game_log: Vec<String>,
+    /// Crash doctor input from the last finished session.
+    pub last_failure: Option<String>,
+    pub last_tail: Vec<String>,
+    pub log_query: String,
     pub side_games: Vec<SideGame>,
     pub autostart: bool,
     pub waker: Waker,
@@ -549,6 +561,7 @@ impl App {
         };
         let options_section = catalog.options.first().map(|o| o.section.clone()).unwrap_or_else(|| "picture".into());
         let saves_export = format!("~/{}", saves::export_name());
+        let all_flavors = st.prefs.all_flavors;
 
         let mut app = Self {
             st,
@@ -564,6 +577,9 @@ impl App {
             after_task: None,
             game: None,
             game_log: Vec::new(),
+            last_failure: None,
+            last_tail: Vec::new(),
+            log_query: String::new(),
             side_games: Vec::new(),
             autostart,
             sizes: SizeCache::new(waker.clone()),
@@ -577,7 +593,7 @@ impl App {
             releases: Vec::new(),
             releases_rx: None,
             updates_error: None,
-            updates_all_flavors: false,
+            updates_all_flavors: all_flavors,
             pending_update_check: std::env::var("LARP_LAUNCHER_CHECK").is_ok(),
             open_releases: Default::default(),
             desktop_icon: icon.display().to_string(),
@@ -731,6 +747,9 @@ impl App {
     }
 
     pub fn is_larp(&self) -> bool {
+        if let Some(install) = self.st.library.active_install() {
+            return install.layout == library::Layout::Larp;
+        }
         self.caps.layout.as_ref().map(|l| *l == library::Layout::Larp).unwrap_or(true)
     }
 
@@ -1147,8 +1166,25 @@ impl App {
             }
             if let Some(r) = result {
                 self.source_releases.insert(id.clone(), r);
+                if let Some(Ok(releases)) = self.source_releases.get(&id)
+                    && self.st.library.source(&id).map(|s| s.auto_download).unwrap_or(false)
+                    && !self.task_running()
+                {
+                    let newest = releases
+                        .iter()
+                        .filter(|r| !r.draft && self.source_channel_ok(&id, r))
+                        .find_map(|r| self.best_asset(r, None).map(|_| r.tag_name.clone()));
+                    if let Some(tag) = newest {
+                        let install_id = format!("{}-{}", id, library::slug(&tag));
+                        let have = self.st.library.installs.iter().any(|i| i.id == install_id);
+                        if !have && !self.pending_installs.contains(&id) && !install_now.contains(&id) {
+                            self.updating.insert(id.clone(), false);
+                            install_now.push(id.clone());
+                        }
+                    }
+                }
             }
-            if self.pending_installs.remove(&id) {
+            if self.pending_installs.remove(&id) && !install_now.contains(&id) {
                 install_now.push(id);
             }
         }
@@ -1187,18 +1223,37 @@ impl App {
             }
         }
         self.poll_task();
-        if let Some(game) = &mut self.game
-            && game.poll(&mut self.game_log) {
-                let status = game.status.clone().unwrap_or_default();
-                if let Some(session) = self.game.take() {
-                    let id = self.st.library.active.clone().unwrap_or_default();
-                    self.finish_session(&id, session);
-                }
-                self.toast_tone(status, 5);
-                if self.auto_hidden && self.side_games.is_empty() {
-                    self.show_window();
-                }
+        let finished = if let Some(game) = &mut self.game {
+            if game.poll(&mut self.game_log) {
+                Some((
+                    game.status.clone().unwrap_or_default(),
+                    game.failed.clone(),
+                    game.tail.iter().cloned().collect::<Vec<_>>(),
+                    game.post.clone(),
+                    game.post_done,
+                ))
+            } else {
+                None
             }
+        } else {
+            None
+        };
+        if let Some((status, failure, tail, post, post_done)) = finished {
+            let id = self.st.library.active.clone().unwrap_or_default();
+            if !post.is_empty() && !post_done {
+                self.run_hook_script(&id, &post);
+            }
+            if let Some(mut session) = self.game.take() {
+                session.post_done = true;
+                self.finish_session(&id, session);
+            }
+            self.last_failure = failure;
+            self.last_tail = tail;
+            self.toast_tone(status, 5);
+            if self.auto_hidden && self.side_games.is_empty() {
+                self.show_window();
+            }
+        }
         let mut ended = Vec::new();
         for (i, side) in self.side_games.iter_mut().enumerate() {
             let mut lines = Vec::new();
@@ -1210,6 +1265,13 @@ impl App {
         }
         for (i, status) in ended.into_iter().rev() {
             let side = self.side_games.remove(i);
+            if !side.session.post.is_empty() && !side.session.post_done {
+                self.run_hook_script(&side.id, &side.session.post);
+            }
+            if side.session.failed.is_some() {
+                self.last_failure = side.session.failed.clone();
+                self.last_tail = side.session.tail.iter().cloned().collect();
+            }
             self.finish_session(&side.id, side.session);
             self.toast_tone(status, 5);
             self.sizes.invalidate();

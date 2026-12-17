@@ -156,6 +156,182 @@ pub fn act(app: &mut App, window: &MainWindow, action: &str, arg: &str) {
                 set_pref(app, key, on);
             }
         }
+        "install-setting" => {
+            let mut parts = arg.splitn(3, '|');
+            if let (Some(id), Some(field), Some(value)) = (parts.next(), parts.next(), parts.next()) {
+                let saved = app.st.library.installs.iter_mut().find(|i| i.id == id).map(|i| {
+                    match field {
+                        "proton" => i.proton = value.to_string(),
+                        "wrapper" => i.wrapper = value.to_string(),
+                        "pre" => i.pre_launch = value.to_string(),
+                        "post" => i.post_launch = value.to_string(),
+                        "command" => i.command = value.to_string(),
+                        _ => {}
+                    }
+                    i.name.clone()
+                });
+                if let Some(name) = saved {
+                    app.st.save_library();
+                    app.toast(format!("Saved {} for {}.", field, name));
+                }
+            }
+        }
+        "source-channel" => {
+            let msg = app.st.library.sources.iter_mut().find(|s| s.id == arg).map(|s| {
+                s.channel = match s.channel_or_all() {
+                    "stable" => "test".into(),
+                    "test" => "all".into(),
+                    _ => "stable".into(),
+                };
+                format!("{} channel: {}.", s.name, s.channel)
+            });
+            if let Some(msg) = msg {
+                app.st.save_library();
+                app.toast(msg);
+            }
+        }
+        "source-auto" => {
+            let msg = app.st.library.sources.iter_mut().find(|s| s.id == arg).map(|s| {
+                s.auto_download = !s.auto_download;
+                format!("{} automatic downloads {}.", s.name, if s.auto_download { "on" } else { "off" })
+            });
+            if let Some(msg) = msg {
+                app.st.save_library();
+                app.toast(msg);
+            }
+        }
+        "preview-plan" => {
+            let generic = app.st.library.active_install().filter(|i| i.layout != crate::core::library::Layout::Larp || !i.command.trim().is_empty()).cloned();
+            let planned = match &generic {
+                Some(install) => crate::core::launch::plan_generic(&app.st, &app.env, install),
+                None => crate::core::launch::plan(&app.st, &app.env),
+            };
+            let wrapper = app.st.library.active_install().map(|i| i.wrapper.clone()).unwrap_or_default();
+            match planned.map(|p| crate::core::launch::apply_wrapper(p, &wrapper)) {
+                Ok(plan) => {
+                    let mut text = plan.command_preview();
+                    text.push_str("\ncwd: ");
+                    text.push_str(&plan.dir.as_ref().map(|d| d.display().to_string()).unwrap_or_default());
+                    for (k, v) in &plan.envs {
+                        text.push_str(&format!("\n{k}={v}"));
+                    }
+                    app.last_launch = Some(text);
+                    app.toast_tone("Launch plan previewed on the Play page.", 5);
+                }
+                Err(err) => app.report_error("Could not plan the launch", err),
+            }
+        }
+        "compat-fallback-proton" => {
+            let Some(install) = app.st.library.active_install().cloned() else {
+                app.toast_tone("Choose an active build first.", 2);
+                return;
+            };
+            let current = crate::core::launch::proton_for(&app.st, Some(&install));
+            let next = current.as_deref().and_then(crate::core::toolkit::next_proton).or_else(|| crate::core::toolkit::proton_builds().into_iter().next());
+            match next {
+                Some(p) => {
+                    if let Some(i) = app.st.library.installs.iter_mut().find(|i| i.id == install.id) {
+                        i.proton = p.display().to_string();
+                    }
+                    app.st.save_library();
+                    app.toast(format!("{} will use {}.", install.name, p.display()));
+                }
+                None => app.toast_tone("No other Proton build is installed.", 2),
+            }
+        }
+        "health-fix" => {
+            let msg = app.st.library.installs.iter_mut().find(|i| i.id == arg).map(|i| {
+                i.layout = crate::core::library::detect_layout(&i.path);
+                format!("{} detected as {}.", i.name, i.layout.label())
+            });
+            if let Some(msg) = msg {
+                app.st.save_library();
+                app.facts.at = None;
+                app.toast(msg);
+            }
+        }
+        "space-dedupe" => match crate::core::toolkit::dedupe(&app.st) {
+            Ok((files, saved)) => {
+                app.sizes.invalidate();
+                app.toast(format!("Hard-linked {files} duplicate file(s), saving {}.", util::human_bytes(saved)));
+            }
+            Err(err) => app.report_error("Could not deduplicate", err),
+        },
+        "log-bundle" => {
+            let log = app.current_log().join("\n");
+            let diag = {
+                let mut t = format!("LLauncher v{}\n", env!("CARGO_PKG_VERSION"));
+                if let Some(i) = app.st.library.active_install() {
+                    t.push_str(&format!("Build: {} {}\nLayout: {}\nPath: {}\n", i.name, i.version, i.layout.label(), i.path.display()));
+                }
+                if let Some(p) = app.st.proton_path() {
+                    t.push_str(&format!("Proton: {}\n", p.display()));
+                }
+                t
+            };
+            let report = format!("{diag}\n## Log\n```\n{log}\n```\n");
+            match crate::core::toolkit::save_report(&app.st, &report) {
+                Ok(path) => {
+                    let ok = arboard::Clipboard::new().and_then(|mut c| c.set_text(report)).is_ok();
+                    app.toast(format!("Diagnostic bundle saved to {} ({}).", path.display(), if ok { "copied" } else { "clipboard unavailable" }));
+                }
+                Err(err) => app.report_error("Could not save the diagnostic bundle", err),
+            }
+        }
+        "tk-report" => {
+            let report = crate::core::toolkit::report_markdown(&app.st, &app.hw, app.last_failure.as_deref(), &app.last_tail);
+            match crate::core::toolkit::save_report(&app.st, &report) {
+                Ok(path) => {
+                    let ok = arboard::Clipboard::new().and_then(|mut c| c.set_text(report)).is_ok();
+                    app.toast(format!("Compatibility report saved to {} ({}).", path.display(), if ok { "copied" } else { "clipboard unavailable" }));
+                }
+                Err(err) => app.report_error("Could not save the report", err),
+            }
+        }
+        "copy-text" => {
+            let ok = arboard::Clipboard::new().and_then(|mut c| c.set_text(arg.to_string())).is_ok();
+            app.toast_tone(if ok { "Copied." } else { "Could not reach the clipboard." }, if ok { 1 } else { 3 });
+        }
+        "bundle-export" => app.pick(Pick::BundleExport),
+        "bundle-import" => app.pick(Pick::BundleImport),
+        "save-sync-pick" => app.pick(Pick::SaveSyncDir),
+        "save-sync-now" => match crate::core::toolkit::sync_saves(&app.st) {
+            Ok(msg) => app.toast(msg),
+            Err(err) => app.report_error("Could not sync saves", err),
+        },
+        "save-snapshot" => match crate::core::saves::backup(&app.st, "snapshot") {
+            Ok((path, bytes)) => app.toast(format!("Save snapshot {} ({}).", path.display(), util::human_bytes(bytes))),
+            Err(err) => app.report_error("Could not make a save snapshot", err),
+        },
+        "mod-add" => app.pick(Pick::ModPath(arg.to_string())),
+        "mod-toggle" => {
+            let mut parts = arg.splitn(3, '|');
+            if let (Some(iid), Some(mid), Some(on)) = (parts.next(), parts.next(), parts.next())
+                && let Some(install) = app.install_by_id(iid)
+            {
+                match crate::core::toolkit::set_mod_enabled(&app.st, &install.id, mid, on == "1") {
+                    Ok(msg) => app.toast(msg),
+                    Err(err) => app.report_error("Could not change the mod", err),
+                }
+            }
+        }
+        "mod-remove" => {
+            if let Some((iid, mid)) = arg.split_once('|') {
+                match crate::core::toolkit::remove_mod(&app.st, iid, mid) {
+                    Ok(msg) => app.toast(msg),
+                    Err(err) => app.report_error("Could not remove the mod", err),
+                }
+            }
+        }
+        "migrate-settings" => match crate::core::toolkit::migrate_settings(&mut app.st, arg) {
+            Ok(msg) => {
+                app.st.save_library();
+                app.refresh_catalog();
+                app.reload_env();
+                app.toast(msg);
+            }
+            Err(err) => app.report_error("Could not migrate settings", err),
+        },
         "theme" => {
             app.st.prefs.theme = arg.to_string();
             app.st.save_prefs();
@@ -546,7 +722,7 @@ pub fn act(app: &mut App, window: &MainWindow, action: &str, arg: &str) {
         // ---- portwatch
         "pw-refresh" => app.refresh_portwatch(),
         "pw-site" => {
-            let site = if app.portwatch.site.is_empty() { "https://portwatch.dev".to_string() } else { app.portwatch.site.clone() };
+            let site = if app.portwatch.site.is_empty() { crate::core::portwatch::PORTWATCH_SITE.to_string() } else { app.portwatch.site.clone() };
             open_url(&site);
         }
         "pw-view" => app.portwatch_view = arg.to_string(),
@@ -908,7 +1084,7 @@ fn set_pref(app: &mut App, key: &str, on: bool) {
         }
         "all_flavors" => {
             app.updates_all_flavors = on;
-            return;
+            p.all_flavors = on;
         }
         "auto_check_updates" => p.auto_check_updates = on,
         "keep_downloads" => p.keep_downloads = on,
@@ -947,6 +1123,7 @@ fn text_changed(app: &mut App, field: &str, value: &str) {
             app.st.save_prefs();
         }
         "options-query" => app.options_query = value.to_string(),
+        "log-query" => app.log_query = value.to_string(),
         "build-query" => app.build_query = value.to_string(),
         "help-query" => app.help_query = value.to_string(),
         "new-source" => app.new_source = value.to_string(),

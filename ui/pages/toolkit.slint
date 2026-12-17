@@ -1,0 +1,26 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "../icons.slint";
+import { Card, Btn, ChipView, Muted, Label, Banner } from "../widgets.slint";
+import { InfoList, ActionBar } from "../parts.slint";
+import { Ui } from "../data.slint";
+
+export component ToolkitPage inherits VerticalLayout {
+    spacing: 20px;
+    if Ui.tk-head != "": Card {
+        title: "Toolkit";
+        icon: Icon.wrench;
+        subtitle: Ui.tk-head;
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            ChipView { text: Ui.tk-note; tone: 5; }
+            ActionBar { actions: Ui.tk-actions; }
+        }
+    }
+    Card {
+        title: Ui.page-title;
+        icon: Icon.flask;
+        if Ui.tk-empty != "": Muted { text: Ui.tk-empty; }
+        if Ui.tk-items.length > 0: InfoList { items: Ui.tk-items; }
+    }
+}

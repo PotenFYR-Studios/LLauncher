@@ -166,6 +166,14 @@ pub fn shell_quote(value: &str) -> String {
 }
 
 
+/// Hex SHA-256 of a byte slice.
+pub fn sha256_bytes(data: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(data);
+    hex::encode(hasher.finalize())
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::count;

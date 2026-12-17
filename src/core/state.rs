@@ -56,6 +56,8 @@ pub struct Prefs {
     pub auto_check_updates: bool,
     /// Keep release zips after a successful install.
     pub keep_downloads: bool,
+    /// Show every platform's package in the Updates list (persisted).
+    pub all_flavors: bool,
     pub smart_goal: String,
     /// Pinned render GPU name; empty = the fastest.
     pub render_gpu: String,
@@ -110,6 +112,8 @@ pub struct Prefs {
     pub last_scheduled_backup: u64,
     /// Also copy every backup here (a second drive, a synced folder…).
     pub backup_copy_dir: String,
+    /// Folder for syncing save backup snapshots in both directions.
+    pub save_sync_dir: String,
     /// Length of a benchmark run in seconds.
     pub bench_secs: u32,
     /// The old managed block of linux.env was moved into `overrides`.
@@ -152,6 +156,7 @@ impl Default for Prefs {
             effects: 1.0,
             auto_check_updates: true,
             keep_downloads: false,
+            all_flavors: false,
             smart_goal: "balanced".into(),
             render_gpu: String::new(),
             github_token: String::new(),
@@ -180,6 +185,7 @@ impl Default for Prefs {
             backup_every_hours: 0,
             last_scheduled_backup: 0,
             backup_copy_dir: String::new(),
+            save_sync_dir: String::new(),
             bench_secs: 120,
             migrated_managed_block: false,
         }
@@ -374,9 +380,7 @@ impl State {
         let install = self.library.installs.iter().find(|i| i.id == id)?.clone();
         let mut st = self.clone();
         st.library.active = Some(install.id.clone());
-        if install.layout == crate::library::Layout::Larp {
-            st.root = install.path.clone();
-        }
+        st.root = install.path.clone();
         Some(st)
     }
 
@@ -548,17 +552,25 @@ impl State {
         for dir in platform::proton_dirs() {
             scan(dir);
         }
-        // GE-Proton first, newest-looking last in the list, then Experimental.
+        // GE-Proton first, then CachyOS, then Experimental, newest-looking last.
         candidates.sort_by_key(|(_, name)| {
             let n = name.to_lowercase();
-            let ge = n.contains("ge-proton");
+            let rank = if n.contains("proton-ge") || n.contains("ge-proton") {
+                3
+            } else if n.contains("cachyos") {
+                2
+            } else if n.contains("experimental") {
+                1
+            } else {
+                0
+            };
             let number: u32 = n
                 .chars()
                 .filter(|c| c.is_ascii_digit())
                 .collect::<String>()
                 .parse()
                 .unwrap_or(0);
-            (ge as u8, number)
+            (rank, number)
         });
         candidates.last().map(|(p, _)| p.clone())
     }
@@ -574,10 +586,9 @@ fn resolve_root(library: &mut crate::library::Library, library_path: &Path) -> P
             return p;
         }
     }
-    if let Some(active) = library.active_install()
-        && active.layout == crate::library::Layout::Larp {
-            return active.path.clone();
-        }
+    if let Some(active) = library.active_install() {
+        return active.path.clone();
+    }
     let beside = platform::program_root();
     let is_build = |p: &Path| p.join("bin").join("larp.exe").exists() || p.join("linux").join("run.sh").exists();
     if is_build(&beside) {

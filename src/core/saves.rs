@@ -908,6 +908,10 @@ mod tests {
                     version: String::new(),
                     isolation: Default::default(),
                     profile: None,
+                    proton: String::new(),
+                    wrapper: String::new(),
+                    pre_launch: String::new(),
+                    post_launch: String::new(),
                 }],
                 ..Default::default()
             },

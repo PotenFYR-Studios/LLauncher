@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::core::{
-    builds::{self, BuildOs, Kind},
+    builds::{self, Kind},
     cleanup, components,
     components::Source as CompSource,
     desktop, launch,
@@ -77,10 +77,7 @@ impl App {
                 self.toast_tone(format!("Added Linux scripts from {} to this Windows-only build.", crate::procs::home_relative(&from)), 5);
             }
         }
-        if install.layout == Layout::Larp {
-            self.st.set_root(install.path.clone());
-            self.refresh_catalog();
-        }
+        self.st.set_root(install.path.clone());
         self.refresh_catalog();
         self.reload_env();
         self.facts.at = None;
@@ -219,9 +216,14 @@ impl App {
             return;
         }
         let generic = install.layout != Layout::Larp || !install.command.trim().is_empty();
-        let planned = if generic { launch::plan_generic(&st, &self.env, &install) } else { launch::plan(&st, &self.env) };
+        let planned = if generic { launch::plan_generic(&st, &self.env, &install) } else { launch::plan(&st, &self.env) }
+            .map(|p| launch::apply_wrapper(p, &install.wrapper));
+        if !install.pre_launch.trim().is_empty() && !self.run_hook_script(id, &install.pre_launch) {
+            return;
+        }
         match planned.and_then(|plan| GameSession::start(plan, self.waker.clone())) {
-            Ok(session) => {
+            Ok(mut session) => {
+                session.post = install.post_launch.clone();
                 self.side_games.push(SideGame { id: id.to_string(), name: install.name.clone(), session });
                 self.st.prefs.show_log = true;
                 self.toast_tone(format!("{} started next to the active build ({}).", install.name, install.isolation.label()), 5);
@@ -403,7 +405,15 @@ impl App {
             .library
             .sources
             .iter()
-            .filter(|s| self.st.library.installs.iter().any(|i| i.source == s.id && matches!(i.kind, InstallKind::Release { .. })))
+            .filter(|s| {
+                s.auto_download
+                    || self
+                        .st
+                        .library
+                        .installs
+                        .iter()
+                        .any(|i| i.source == s.id && matches!(i.kind, InstallKind::Release { .. }))
+            })
             .map(|s| s.id.clone())
             .collect();
         for id in ids {
@@ -416,7 +426,10 @@ impl App {
     pub fn library_update(&self, install: &Install) -> Option<String> {
         let InstallKind::Release { tag, .. } = &install.kind else { return None };
         let Some(Ok(releases)) = self.source_releases.get(&install.source) else { return None };
-        let newest = releases.iter().filter(|r| !r.draft && !r.prerelease).find(|r| self.best_asset(r, None).is_some())?;
+        let newest = releases
+            .iter()
+            .filter(|r| !r.draft && self.source_channel_ok(&install.source, r))
+            .find(|r| self.best_asset(r, None).is_some())?;
         if &newest.tag_name == tag {
             return None;
         }
@@ -1072,11 +1085,20 @@ impl App {
             Some(install) => launch::plan_generic(&self.st, &self.env, install),
             None => launch::plan(&self.st, &self.env),
         };
+        let wrapper = self.st.library.active_install().map(|i| i.wrapper.clone()).unwrap_or_default();
+        let planned = planned.map(|p| launch::apply_wrapper(p, &wrapper));
+        let active_id = self.st.library.active.clone().unwrap_or_default();
+        let pre = self.st.library.active_install().map(|i| i.pre_launch.clone()).unwrap_or_default();
+        let post = self.st.library.active_install().map(|i| i.post_launch.clone()).unwrap_or_default();
+        if !pre.trim().is_empty() && !self.run_hook_script(&active_id, &pre) {
+            return;
+        }
         match planned {
             Ok(plan) => {
                 self.last_launch = Some(plan.command_preview());
                 match GameSession::start(plan, self.waker.clone()) {
-                    Ok(session) => {
+                    Ok(mut session) => {
+                        session.post = post.clone();
                         self.game_log.clear();
                         self.game = Some(session);
                         self.st.prefs.show_log = true;
@@ -1098,6 +1120,50 @@ impl App {
                 }
             }
             Err(err) => self.report_error("Could not start the game", err),
+        }
+    }
+
+    /// Run a per-build pre/post shell hook; output goes into the log.
+    pub fn run_hook_script(&mut self, install_id: &str, script: &str) -> bool {
+        let script = script.trim();
+        if script.is_empty() {
+            return true;
+        }
+        let Some(install) = self.install_by_id(install_id) else { return true };
+        let Some(st) = self.st.scoped_to(install_id) else { return true };
+        let envs = launch::base_env(&st, &self.env);
+        let mut cmd = if cfg!(windows) {
+            let mut c = std::process::Command::new("cmd");
+            c.args(["/C", script]);
+            c
+        } else {
+            let mut c = std::process::Command::new("sh");
+            c.args(["-c", script]);
+            c
+        };
+        cmd.current_dir(&install.path);
+        for (k, v) in &envs {
+            cmd.env(k, v);
+        }
+        cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+        self.game_log.push(format!("[hook] {script}"));
+        match cmd.output() {
+            Ok(out) => {
+                let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+                for line in text.lines().filter(|l| !l.trim().is_empty()).take(40) {
+                    self.game_log.push(format!("[hook] {line}"));
+                }
+                if !out.status.success() {
+                    self.toast_tone(format!("Hook failed ({}): {script}", out.status), 2);
+                    return false;
+                }
+                true
+            }
+            Err(e) => {
+                self.game_log.push(format!("[hook] {e}"));
+                self.toast_tone(format!("Hook could not run: {e}"), 2);
+                false
+            }
         }
     }
 
@@ -1524,10 +1590,6 @@ impl App {
         self.spawn_task(task, Some(AfterTask::Installed));
     }
 
-    fn wanted_os(&self) -> BuildOs {
-        if Os::detect() == Os::Linux { BuildOs::Linux } else { BuildOs::Windows }
-    }
-
     pub fn channel_ok(&self, r: &builds::Release) -> bool {
         match self.st.prefs.channel {
             state::Channel::Stable => !r.prerelease,
@@ -1536,23 +1598,32 @@ impl App {
         }
     }
 
-    /// Best package of a release for this PC: UPDATE over a FULL of the same
-    /// version line, otherwise FULL.
+    pub fn source_channel_ok(&self, source_id: &str, r: &builds::Release) -> bool {
+        match self.st.library.source(source_id).map(|s| s.channel_or_all()).unwrap_or("all") {
+            "stable" => !r.prerelease,
+            "test" => r.prerelease,
+            _ => true,
+        }
+    }
+
+    /// Best package of a release for this PC: the closest platform (Linux
+    /// preferred on Linux, Windows usable through Proton), then GPU flavour,
+    /// then UPDATE over a FULL of the same version line.
     pub fn best_asset<'a>(&self, release: &'a builds::Release, installed: Option<&str>) -> Option<&'a builds::Asset> {
         let os = Os::detect();
         let vendor = self.hw.vendor().to_string();
-        let wanted = self.wanted_os();
-        let candidates: Vec<&builds::Asset> =
-            release.assets.iter().filter(|a| a.os() == wanted && matches!(a.kind(), Kind::Full | Kind::Update)).collect();
-        let best_flavor = candidates.iter().max_by_key(|a| a.fit(os, &vendor)).map(|a| a.flavor())?;
-        let same_flavor: Vec<&&builds::Asset> = candidates.iter().filter(|a| a.flavor() == best_flavor).collect();
+        let candidates: Vec<&builds::Asset> = release.assets.iter().filter(|a| a.is_package()).collect();
+        let top_fit = candidates.iter().map(|a| a.fit(os, &vendor)).max()?;
+        let top: Vec<&builds::Asset> = candidates.iter().copied().filter(|a| a.fit(os, &vendor) == top_fit).collect();
         let full_installed = self.facts.build.as_ref().map(|b| b.kind.eq_ignore_ascii_case("FULL")).unwrap_or(false);
         let same_line = installed.map(|t| builds::same_core(t, &release.tag_name)).unwrap_or(false);
-        if full_installed && same_line
-            && let Some(u) = same_flavor.iter().find(|a| a.kind() == Kind::Update) {
-                return Some(u);
-            }
-        same_flavor.iter().find(|a| a.kind() == Kind::Full).map(|a| **a).or_else(|| same_flavor.first().map(|a| **a))
+        let want_update = full_installed && same_line;
+        let preferred = if want_update { Kind::Update } else { Kind::Full };
+        top.iter()
+            .copied()
+            .find(|a| a.kind() == preferred)
+            .or_else(|| top.iter().copied().find(|a| matches!(a.kind(), Kind::Full | Kind::Package)))
+            .or_else(|| top.first().copied())
     }
 
     /// (tag, asset, url, size) of a newer build for this PC, if one is published.
@@ -1575,8 +1646,13 @@ impl App {
         let release = self.releases.iter().find(|r| r.tag_name == installed)?;
         let os = Os::detect();
         let vendor = self.hw.vendor().to_string();
-        let wanted = self.wanted_os();
-        let asset = release.assets.iter().filter(|a| a.os() == wanted && a.kind() == Kind::Full).max_by_key(|a| a.fit(os, &vendor))?;
+        let candidates: Vec<&builds::Asset> = release.assets.iter().filter(|a| a.is_package()).collect();
+        let asset = candidates
+            .iter()
+            .copied()
+            .filter(|a| matches!(a.kind(), Kind::Full | Kind::Package))
+            .max_by_key(|a| a.fit(os, &vendor))
+            .or_else(|| candidates.iter().copied().max_by_key(|a| a.fit(os, &vendor)))?;
         Some((release.tag_name.clone(), asset.name.clone(), asset.browser_download_url.clone(), asset.size))
     }
 
@@ -1675,7 +1751,8 @@ impl App {
             })
             .filter(|e| {
                 gpu == "all"
-                    || e.effort.gpu.as_ref().map(|g| g.iter().any(|v| v.eq_ignore_ascii_case(&gpu))).unwrap_or(gpu == "any")
+                    || gpu == "any"
+                    || e.effort.gpu.as_ref().map(|g| g.iter().any(|v| v.eq_ignore_ascii_case(&gpu))).unwrap_or(false)
             })
             .filter(|e| tier == "all" || e.effort.tier.eq_ignore_ascii_case(&tier))
             .cloned()
@@ -1795,7 +1872,7 @@ impl App {
         };
         let pick = releases
             .iter()
-            .filter(|r| !r.draft)
+            .filter(|r| !r.draft && self.source_channel_ok(source_id, r))
             .find_map(|r| self.best_asset(r, None).map(|a| (r.tag_name.clone(), a.name.clone())));
         match pick {
             Some((tag, asset)) => {
@@ -1922,6 +1999,16 @@ impl App {
         let archive = lib.join(".downloads").join(&asset.name);
         let url = asset.browser_download_url.clone();
         let sums_url = builds::sums_asset(&release).map(|a| a.browser_download_url.clone());
+        let digest = asset
+            .digest
+            .as_deref()
+            .and_then(|d| d.strip_prefix("sha256:"))
+            .map(|d| d.to_ascii_lowercase());
+        let sha_asset_url = release
+            .assets
+            .iter()
+            .find(|a| a.name.eq_ignore_ascii_case(&format!("{asset_name}.sha256")))
+            .map(|a| a.browser_download_url.clone());
         let asset_name = asset.name.clone();
         let keep = self.st.prefs.keep_downloads;
         // The archive plus its unpacked files.
@@ -1929,11 +2016,20 @@ impl App {
             self.report_error("Not enough disk space", e);
             return;
         }
-        let id = format!("{}-{}", source.id, library::slug(&release.tag_name));
+        let base_id = format!("{}-{}", source.id, library::slug(&release.tag_name));
+        // A second package of the same release (another platform or file)
+        // installs beside the first instead of overwriting it.
+        let collision = self.st.library.installs.iter().any(|i| i.id == base_id && !matches!(&i.kind, InstallKind::Release { asset: existing, .. } if existing == &asset.name));
+        let id = if collision {
+            format!("{}-{}", base_id, library::slug(&asset.name))
+        } else {
+            base_id
+        };
+        let dest = if collision { lib.join(&source.id).join(library::slug(&id)) } else { dest };
         let install = Install {
             id,
             source: source.id.clone(),
-            name: format!("{} {}", source.name, release.tag_name),
+            name: format!("{} {} ({})", source.name, release.tag_name, asset.name),
             kind: InstallKind::Release { tag: release.tag_name.clone(), asset: asset.name.clone() },
             path: dest.clone(),
             layout: Layout::Unknown,
@@ -1943,6 +2039,10 @@ impl App {
             version: release.tag_name.clone(),
             isolation: Default::default(),
             profile: None,
+            proton: String::new(),
+            wrapper: String::new(),
+            pre_launch: String::new(),
+            post_launch: String::new(),
         };
         let task = Task::spawn_cancellable(format!("Library install {}", release.tag_name), move |tx, cancel| {
             let _ = tx.send(TaskMsg::Log(format!("Downloading {asset_name}")));
@@ -1952,20 +2052,37 @@ impl App {
                 let _ = tx.send(TaskMsg::Done(Err(e)));
                 return;
             }
-            if let Some(sums) = sums_url {
-                let sums_path = archive.with_extension("sha256sums");
-                if builds::download(&sums, &sums_path, |_| {}).is_ok() {
-                    let text = util::read_text(&sums_path).unwrap_or_default();
-                    let _ = std::fs::remove_file(&sums_path);
-                    if let Some((_, expected)) = builds::parse_sums(&text).into_iter().find(|(n, _)| *n == asset_name) {
-                        let actual = util::sha256_file(&archive).unwrap_or_default();
-                        if actual != expected {
-                            let _ = std::fs::remove_file(&archive);
-                            let _ = tx.send(TaskMsg::Done(Err(format!("checksum mismatch for {asset_name}"))));
-                            return;
-                        }
-                        let _ = tx.send(TaskMsg::Log("SHA-256 verified.".into()));
+            let mut expected = digest;
+            if expected.is_none()
+                && let Some(sums) = sums_url {
+                    let sums_path = archive.with_extension("sha256sums");
+                    if builds::download(&sums, &sums_path, |_| {}).is_ok() {
+                        let text = util::read_text(&sums_path).unwrap_or_default();
+                        let _ = std::fs::remove_file(&sums_path);
+                        expected = builds::parse_sums(&text).into_iter().find(|(n, _)| *n == asset_name).map(|(_, h)| h);
                     }
+                }
+            if expected.is_none()
+                && let Some(sha_url) = sha_asset_url {
+                    let sha_path = archive.with_extension("asset.sha256");
+                    if builds::download(&sha_url, &sha_path, |_| {}).is_ok() {
+                        let text = util::read_text(&sha_path).unwrap_or_default();
+                        let _ = std::fs::remove_file(&sha_path);
+                        expected = text.split_whitespace().next().map(|h| h.to_ascii_lowercase());
+                    }
+                }
+            match expected {
+                Some(expected) => {
+                    let actual = util::sha256_file(&archive).unwrap_or_default();
+                    if actual != expected {
+                        let _ = std::fs::remove_file(&archive);
+                        let _ = tx.send(TaskMsg::Done(Err(format!("checksum mismatch for {asset_name}"))));
+                        return;
+                    }
+                    let _ = tx.send(TaskMsg::Log("SHA-256 verified.".into()));
+                }
+                None => {
+                    let _ = tx.send(TaskMsg::Log("No checksum listed for this asset; installing unverified.".into()));
                 }
             }
             let _ = tx.send(TaskMsg::Progress(0.9, "Extracting".into()));
@@ -2017,6 +2134,10 @@ impl App {
             version: String::new(),
             isolation: Default::default(),
             profile: None,
+            proton: String::new(),
+            wrapper: String::new(),
+            pre_launch: String::new(),
+            post_launch: String::new(),
         };
         let repo = source.repo.clone();
         let task = Task::spawn_cancellable(format!("Clone {repo}"), move |tx, cancel| {
@@ -2448,6 +2569,10 @@ impl App {
                     .add_filter("CSV", &["csv"])
                     .set_file_name("llauncher-performance.csv")
                     .save_file(),
+                Pick::BundleExport => dialog.set_title("Export LLauncher setup bundle").add_filter("LLauncher bundle", &["json"]).set_file_name("llauncher-bundle.json").save_file(),
+                Pick::BundleImport => dialog.set_title("Import LLauncher setup bundle").add_filter("LLauncher bundle", &["json"]).pick_file(),
+                Pick::ModPath(_) => dialog.set_title("Choose a mod or patch archive").add_filter("Archive", &["zip", "7z", "rar"]).pick_file(),
+                Pick::SaveSyncDir => dialog.set_title("Choose a save sync folder").pick_folder(),
             };
             let _ = tx.send((pick, picked));
             waker();
@@ -2506,6 +2631,31 @@ impl App {
                     Ok(()) => self.toast(format!("Exported {} session(s) to {}.", self.st.prefs.sessions.len(), path.display())),
                     Err(err) => self.error = Some(("Could not write the file".into(), err.to_string())),
                 }
+            }
+            Pick::BundleExport => match crate::core::toolkit::export_bundle(&self.st).and_then(|text| util::write_text(&path, &text).map_err(|e| e.to_string())) {
+                Ok(()) => self.toast(format!("Setup bundle saved to {}.", path.display())),
+                Err(err) => self.report_error("Could not export the bundle", err),
+            },
+            Pick::BundleImport => match util::read_text(&path).ok_or_else(|| format!("{} could not be read", path.display())) {
+                Ok(text) => match crate::core::toolkit::import_bundle(&mut self.st, &text) {
+                    Ok(msg) => {
+                        self.st.save_library();
+                        self.st.save_prefs();
+                        self.facts.at = None;
+                        self.toast(msg);
+                    }
+                    Err(err) => self.report_error("Could not import the bundle", err),
+                },
+                Err(err) => self.report_error("Could not import the bundle", err),
+            },
+            Pick::ModPath(id) => match crate::core::toolkit::install_mod(&self.st, &id, &path) {
+                Ok(msg) => self.toast(msg),
+                Err(err) => self.report_error("Could not add the mod", err),
+            },
+            Pick::SaveSyncDir => {
+                self.st.prefs.save_sync_dir = path.display().to_string();
+                self.st.save_prefs();
+                self.toast(format!("Save sync folder: {}.", path.display()));
             }
         }
     }
@@ -2837,7 +2987,13 @@ pub fn build_method(install: &Install) -> Option<String> {
     if !matches!(install.kind, InstallKind::Clone { .. }) {
         return None;
     }
-    for (file, how) in [("build.sh", "build.sh"), ("install.sh", "install.sh"), ("build.ps1", "build.ps1"), ("Cargo.toml", "cargo build --release")] {
+    for (file, how) in [
+        ("build.sh", "build.sh"),
+        ("install.sh", "install.sh"),
+        ("build.ps1", "build.ps1"),
+        ("Cargo.toml", "cargo build --release"),
+        ("CMakeLists.txt", "cmake"),
+    ] {
         if install.path.join(file).is_file() {
             if cfg!(windows) && how.ends_with(".sh") {
                 continue;

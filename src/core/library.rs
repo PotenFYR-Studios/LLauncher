@@ -34,6 +34,21 @@ pub struct Source {
     pub note: String,
     #[serde(default)]
     pub added: u64,
+    /// Per-source release channel: "all", "stable" or "test".
+    #[serde(default)]
+    pub channel: String,
+    /// Install new releases of this source automatically when checked.
+    #[serde(default)]
+    pub auto_download: bool,
+}
+
+impl Source {
+    pub fn channel_or_all(&self) -> &str {
+        match self.channel.as_str() {
+            "stable" | "test" => self.channel.as_str(),
+            _ => "all",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,6 +78,8 @@ pub enum Layout {
     Script { script: String },
     /// A Windows executable to run (natively on Windows, through Proton on Linux).
     Exe { exe: String },
+    /// A Linux-native executable such as an AppImage, run directly on Linux.
+    Native { file: String },
     /// Source that has to be built first.
     Source { build: String },
     Unknown,
@@ -74,12 +91,13 @@ impl Layout {
             Layout::Larp => "Larp layout".into(),
             Layout::Script { script } => format!("script: {script}"),
             Layout::Exe { exe } => format!("exe: {exe}"),
+            Layout::Native { file } => format!("native: {file}"),
             Layout::Source { build } => format!("source, build with {build}"),
             Layout::Unknown => "unknown layout".into(),
         }
     }
     pub fn runnable(&self) -> bool {
-        matches!(self, Layout::Larp | Layout::Script { .. } | Layout::Exe { .. })
+        matches!(self, Layout::Larp | Layout::Script { .. } | Layout::Exe { .. } | Layout::Native { .. })
     }
 }
 
@@ -144,6 +162,18 @@ pub struct Install {
     /// This build's own launcher profile (used when per-build profiles are on).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<std::collections::BTreeMap<String, String>>,
+    /// Per-build Proton folder override (empty = the launcher's default).
+    #[serde(default)]
+    pub proton: String,
+    /// Command prefix such as `gamemoderun mangohud`.
+    #[serde(default)]
+    pub wrapper: String,
+    /// Shell command run before the game starts.
+    #[serde(default)]
+    pub pre_launch: String,
+    /// Shell command run after the game exits.
+    #[serde(default)]
+    pub post_launch: String,
 }
 
 impl Install {
@@ -208,19 +238,12 @@ pub fn parse_repo(input: &str) -> Option<String> {
 impl Library {
     pub fn load(path: &Path) -> Self {
         let mut lib: Library = util::read_text(path).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        if !lib.sources.iter().any(|s| s.origin == Origin::Builtin) {
-            lib.sources.insert(
-                0,
-                Source {
-                    id: "larp".into(),
-                    name: "LarpCity (larp)".into(),
-                    repo: crate::builds::REPO.into(),
-                    branch: String::new(),
-                    origin: Origin::Builtin,
-                    note: "The layer this launcher was made for: FULL/UPDATE packages per platform and GPU.".into(),
-                    added: 0,
-                },
-            );
+        // LarpCity is no longer a built-in favourite: drop old built-in sources
+        // so every source is an ordinary, removable entry.
+        let mut removed_builtin = false;
+        if lib.sources.iter().any(|s| s.origin == Origin::Builtin) {
+            lib.sources.retain(|s| s.origin != Origin::Builtin);
+            removed_builtin = true;
         }
         // Drop installs whose folder is gone.
         lib.installs.retain(|i| i.path.exists());
@@ -236,7 +259,7 @@ impl Library {
                 repaired = true;
             }
         }
-        if repaired {
+        if repaired || removed_builtin {
             let _ = lib.save(path);
         }
         if let Some(a) = &lib.active
@@ -277,6 +300,8 @@ impl Library {
             origin,
             note: note.to_string(),
             added: util::now_secs(),
+            channel: "all".into(),
+            auto_download: false,
         });
         Ok(id)
     }
@@ -299,7 +324,7 @@ impl Library {
             n += 1;
         }
         let version = crate::builds::build_info(path).map(|b| b.tag).unwrap_or_default();
-        let source = if layout == Layout::Larp { "larp".to_string() } else { String::new() };
+        let source = String::new();
         self.installs.push(Install {
             id: unique.clone(),
             source,
@@ -315,6 +340,10 @@ impl Library {
             // between builds keeps each one warm.
             isolation: Isolation::Caches,
             profile: None,
+            proton: String::new(),
+            wrapper: String::new(),
+            pre_launch: String::new(),
+            post_launch: String::new(),
         });
         Some(unique)
     }
@@ -361,46 +390,107 @@ pub fn discover_local(extra: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 fn looks_like_build(p: &Path) -> bool {
-    p.join("bin").join("larp.exe").is_file()
+    if p.join("bin").join("larp.exe").is_file()
         || p.join("linux").join("run.sh").is_file()
         || (p.join("run.sh").is_file() && (p.join("Cargo.toml").is_file() || p.join("run.conf").is_file() || p.join("run.conf.default").is_file()))
+    {
+        return true;
+    }
+    let Ok(entries) = fs::read_dir(p) else { return false };
+    entries.flatten().any(|e| {
+        let n = e.file_name().to_string_lossy().to_lowercase();
+        n.ends_with(".exe") || n.ends_with(".appimage") || ["run.sh", "play.sh", "launch.sh", "start.sh"].contains(&n.as_str())
+    })
 }
 
-pub fn detect_layout(dir: &Path) -> Layout {
-    if dir.join("bin").join("larp.exe").is_file() || dir.join("linux").join("run.sh").is_file() {
-        return Layout::Larp;
-    }
-    let scripts: &[&str] = if cfg!(windows) {
-        &["launch.ps1", "run.ps1", "run.bat", "launch.bat", "start.bat", "play.bat"]
-    } else {
-        &["run.sh", "launch.sh", "start.sh", "play.sh"]
-    };
-    for s in scripts {
-        if dir.join(s).is_file() {
-            // A source checkout whose run script builds as it goes still counts as runnable.
-            return Layout::Script { script: s.to_string() };
+const SKIP_DIRS: &[&str] = &[".git", "node_modules", "__macosx", "target", "pfx", "drive_c", "shaders", "docs", "licenses", "logs"];
+const HELPER_MARKS: &[&str] = &[
+    "setup", "install", "unins", "vc_redist", "dxsetup", "crash", "update", "get-runtime", "redist",
+    "report", "helper", "watch", "self-test", "package", "build", "publish",
+];
+
+fn find_layout_candidates(
+    dir: &Path,
+    base: &Path,
+    depth: usize,
+    scripts: &mut Vec<(usize, String)>,
+    natives: &mut Vec<(usize, String)>,
+    exes: &mut Vec<(usize, String, bool)>,
+) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let p = e.path();
+        let name = e.file_name().to_string_lossy().to_string();
+        let lower = name.to_lowercase();
+        if lower.starts_with('.') {
+            continue;
         }
-    }
-    // A Windows executable at the top or in bin/.
-    for sub in ["", "bin", "build", "x64", "release"] {
-        let d = if sub.is_empty() { dir.to_path_buf() } else { dir.join(sub) };
-        if let Ok(entries) = fs::read_dir(&d) {
-            let mut exes: Vec<String> = entries
-                .flatten()
-                .filter_map(|e| {
-                    let n = e.file_name().to_string_lossy().to_string();
-                    let l = n.to_lowercase();
-                    (l.ends_with(".exe")
-                        && !["setup", "install", "uninst", "vc_redist", "dxsetup", "crash", "update"].iter().any(|b| l.contains(b)))
-                    .then_some(if sub.is_empty() { n } else { format!("{sub}/{n}") })
-                })
-                .collect();
-            exes.sort_by_key(|n| n.len());
-            if let Some(exe) = exes.into_iter().next() {
-                return Layout::Exe { exe };
+        if p.is_dir() {
+            if depth >= 3 || SKIP_DIRS.contains(&lower.as_str()) {
+                continue;
+            }
+            find_layout_candidates(&p, base, depth + 1, scripts, natives, exes);
+            continue;
+        }
+        let rel = p.strip_prefix(base).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+        if lower.ends_with(".exe") {
+            let helper = HELPER_MARKS.iter().any(|m| lower.contains(m));
+            if !helper {
+                exes.push((depth, rel, lower.contains("launcher")));
+            }
+        } else if lower.ends_with(".appimage") {
+            natives.push((depth, rel));
+        } else if lower.ends_with(".sh") {
+            if !cfg!(windows) {
+                let stem = lower.trim_end_matches(".sh");
+                let wants = ["run", "play", "launch", "start"].iter().any(|k| stem == *k || stem.starts_with(&format!("{k}-")) || stem.starts_with(&format!("{k}_")) || stem.ends_with(&format!("-{k}")));
+                let helper = HELPER_MARKS.iter().any(|m| stem.contains(m));
+                if wants && !helper {
+                    scripts.push((depth, rel));
+                }
+            }
+        } else if cfg!(windows) && (lower.ends_with(".ps1") || lower.ends_with(".bat") || lower.ends_with(".cmd")) {
+            let stem = lower.rsplit_once('.').map(|(s, _)| s).unwrap_or(&lower);
+            let wants = ["run", "play", "launch", "start"].iter().any(|k| stem == *k || stem.starts_with(&format!("{k}-")) || stem.starts_with(&format!("{k}_")));
+            let helper = HELPER_MARKS.iter().any(|m| stem.contains(m));
+            if wants && !helper {
+                scripts.push((depth, rel));
             }
         }
     }
+}
+
+/// Pick how a folder starts, whatever its package looks like: a Larp build,
+/// a native Linux script or AppImage, or a Windows executable (run directly
+/// on Windows and through Proton on Linux). Looking a few folders deep covers
+/// the wrapper folders and layouts the top community builds ship.
+pub fn detect_layout(dir: &Path) -> Layout {
+    if dir.join("bin").join("larp.exe").is_file() {
+        return Layout::Larp;
+    }
+    let mut scripts = Vec::new();
+    let mut natives = Vec::new();
+    let mut exes = Vec::new();
+    find_layout_candidates(dir, dir, 0, &mut scripts, &mut natives, &mut exes);
+    scripts.sort();
+    natives.sort();
+    if let Some((_, script)) = scripts.first() {
+        return Layout::Script { script: script.clone() };
+    }
+    if cfg!(target_os = "linux") || cfg!(unix) {
+        if let Some((_, file)) = natives.first() {
+            return Layout::Native { file: file.clone() };
+        }
+    }
+    // Prefer a real program over a launcher/helper, then a shallow, short path.
+    exes.sort_by_key(|(depth, path, launcher)| (*launcher, *depth, path.len()));
+    if let Some((_, exe, _)) = exes.first() {
+        return Layout::Exe { exe: exe.clone() };
+    }
+    if cfg!(unix)
+        && let Some((_, file)) = natives.first() {
+            return Layout::Native { file: file.clone() };
+        }
     for (file, how) in [
         ("build.sh", "build.sh"),
         ("install.sh", "install.sh"),
@@ -414,17 +504,19 @@ pub fn detect_layout(dir: &Path) -> Layout {
     }
     // A package that wraps everything in one folder.
     if let Ok(entries) = fs::read_dir(dir) {
-        let dirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        let dirs: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir() && !SKIP_DIRS.contains(&p.file_name().unwrap_or_default().to_string_lossy().to_lowercase().as_str()))
+            .collect();
         if dirs.len() == 1 {
             let inner = detect_layout(&dirs[0]);
             if inner != Layout::Unknown {
+                let prefix = dirs[0].file_name().unwrap_or_default().to_string_lossy().to_string();
                 return match inner {
-                    Layout::Script { script } => Layout::Script {
-                        script: format!("{}/{script}", dirs[0].file_name().unwrap_or_default().to_string_lossy()),
-                    },
-                    Layout::Exe { exe } => Layout::Exe {
-                        exe: format!("{}/{exe}", dirs[0].file_name().unwrap_or_default().to_string_lossy()),
-                    },
+                    Layout::Script { script } => Layout::Script { script: format!("{prefix}/{script}") },
+                    Layout::Exe { exe } => Layout::Exe { exe: format!("{prefix}/{exe}") },
+                    Layout::Native { file } => Layout::Native { file: format!("{prefix}/{file}") },
                     other => other,
                 };
             }
@@ -617,6 +709,19 @@ pub fn build_command(dir: &Path, how: &str) -> Option<std::process::Command> {
             c.args(["build", "--release"]);
             c
         }
+        "cmake" => {
+            let mut c = if cfg!(windows) {
+                let mut c = std::process::Command::new("cmd");
+                c.args(["/C", "cmake -S . -B build && cmake --build build"]);
+                c
+            } else {
+                let mut c = std::process::Command::new("sh");
+                c.args(["-c", "cmake -S . -B build && cmake --build build"]);
+                c
+            };
+            c.current_dir(dir);
+            c
+        }
         _ => return None,
     };
     cmd.current_dir(dir);
@@ -741,14 +846,41 @@ pub fn install_package(archive: &Path, dest: &Path) -> Result<Layout, String> {
         fs::remove_dir_all(dest).map_err(|e| e.to_string())?;
     }
     fs::create_dir_all(dest).map_err(|e| e.to_string())?;
-    let result = crate::components::extract_any(archive, dest).and_then(|_| flatten_wrapper(dest));
+    let lower = archive.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let is_archive = [".zip", ".7z", ".rar", ".tar.gz", ".tar.xz", ".tar.bz2", ".tgz"].iter().any(|e| lower.ends_with(e));
+    let result = if is_archive {
+        crate::components::extract_any(archive, dest).and_then(|_| flatten_wrapper(dest))
+    } else {
+        // Single-file releases: a standalone .exe, AppImage, .msi, …
+        fs::copy(archive, dest.join(&lower)).map(|_| ()).map_err(|e| e.to_string())
+    };
     if let Err(e) = result {
         let _ = fs::remove_dir_all(dest);
         return Err(e);
     }
     #[cfg(unix)]
-    mark_scripts_executable(dest, 4);
+    {
+        mark_scripts_executable(dest, 4);
+        mark_appimages_executable(dest, 4);
+    }
     Ok(detect_layout(dest))
+}
+
+#[cfg(unix)]
+fn mark_appimages_executable(dir: &Path, depth: usize) {
+    use std::os::unix::fs::PermissionsExt;
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let p = e.path();
+        if p.is_dir() && depth > 0 {
+            mark_appimages_executable(&p, depth - 1);
+        } else if p.file_name().map(|n| n.to_string_lossy().to_lowercase().ends_with(".appimage")).unwrap_or(false)
+            && let Ok(meta) = fs::metadata(&p) {
+                let mut perm = meta.permissions();
+                perm.set_mode(perm.mode() | 0o755);
+                let _ = fs::set_permissions(&p, perm);
+            }
+    }
 }
 
 #[cfg(unix)]
@@ -793,8 +925,10 @@ mod tests {
         let _ = fs::remove_dir_all(&dest);
         // Larp/ wraps the build, and holds a folder also named Larp.
         fs::create_dir_all(dest.join("Larp/linux")).unwrap();
+        fs::create_dir_all(dest.join("Larp/bin")).unwrap();
         fs::create_dir_all(dest.join("Larp/Larp")).unwrap();
         fs::write(dest.join("Larp/linux/run.sh"), "#!/bin/sh\n").unwrap();
+        fs::write(dest.join("Larp/bin/larp.exe"), "MZ").unwrap();
         fs::write(dest.join("Larp/BUILD.txt"), "LarpCity v1 - Linux/Proton (FULL)\n").unwrap();
         assert_eq!(package_root(&dest), dest.join("Larp"));
         flatten_wrapper(&dest).unwrap();
@@ -831,6 +965,10 @@ mod tests {
             version: String::new(),
             isolation: Default::default(),
             profile: None,
+            proton: String::new(),
+            wrapper: String::new(),
+            pre_launch: String::new(),
+            post_launch: String::new(),
         };
         // No donor yet: a clear error.
         assert!(borrow_linux_scripts(&win_build, &[install(&win_build, 2)]).is_err());
@@ -850,6 +988,57 @@ mod tests {
     }
 
     #[test]
+    fn detects_nested_windows_and_native_layouts() {
+        let base = std::env::temp_dir().join(format!("llauncher-layout-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        // Wrapped Windows package with a helper and a launcher beside the program.
+        let win = base.join("win");
+        fs::create_dir_all(win.join("dist")).unwrap();
+        fs::write(win.join("dist/setup.exe"), "MZ").unwrap();
+        fs::write(win.join("dist/foo-launcher.exe"), "MZ").unwrap();
+        fs::write(win.join("dist/foo.exe"), "MZ").unwrap();
+        assert_eq!(detect_layout(&win), Layout::Exe { exe: "dist/foo.exe".into() });
+        // Linux-native AppImage package.
+        let linux = base.join("native");
+        fs::create_dir_all(&linux).unwrap();
+        fs::write(linux.join("SlaktarnVI.AppImage"), "ELF").unwrap();
+        assert_eq!(detect_layout(&linux), Layout::Native { file: "SlaktarnVI.AppImage".into() });
+        // A linux/run.sh package without larp.exe is a script, not a Larp build.
+        let script = base.join("script");
+        fs::create_dir_all(script.join("scripts")).unwrap();
+        fs::write(script.join("scripts/run.sh"), "#!/bin/sh\n").unwrap();
+        assert_eq!(detect_layout(&script), Layout::Script { script: "scripts/run.sh".into() });
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn single_file_packages_are_installed_as_files() {
+        let base = std::env::temp_dir().join(format!("llauncher-single-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let src = base.join("port-gellhorn.exe");
+        fs::write(&src, b"MZ").unwrap();
+        let dest = base.join("install");
+        let layout = install_package(&src, &dest).unwrap();
+        assert_eq!(layout, Layout::Exe { exe: "port-gellhorn.exe".into() });
+        assert!(dest.join("port-gellhorn.exe").is_file());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn built_in_larpcity_source_is_not_a_favourite() {
+        let dir = std::env::temp_dir().join(format!("llauncher-lib-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("library.json");
+        fs::write(&path, r#"{"sources":[{"id":"larp","name":"LarpCity","repo":"larpcity/larp","origin":"builtin"},{"id":"v","name":"v","repo":"a/b","origin":"custom"}],"installs":[],"active":null}"#).unwrap();
+        let lib = Library::load(&path);
+        assert_eq!(lib.sources.len(), 1);
+        assert_eq!(lib.sources[0].id, "v");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn version_key_only_for_builds_that_change_in_place() {
         let mk = |id: &str, version: &str| Install {
             id: id.into(),
@@ -864,6 +1053,10 @@ mod tests {
             version: version.into(),
             isolation: Isolation::Caches,
             profile: None,
+            proton: String::new(),
+            wrapper: String::new(),
+            pre_launch: String::new(),
+            post_launch: String::new(),
         };
         assert_eq!(mk("larp-v1-2-0", "v1.2.0").version_key(), None, "release ids already name the version");
         assert_eq!(mk("local-larp", "v1.2.0").version_key().as_deref(), Some("v-v1-2-0"));

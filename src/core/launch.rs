@@ -54,10 +54,15 @@ pub fn base_env(state: &State, env: &EnvFile) -> Vec<(String, String)> {
     if let Some(game) = state.game_exe() {
         out.push(("LARP_GAME_EXE".into(), game.display().to_string()));
     }
-    if state.os == Os::Linux
-        && !state.prefs.linux_proton.trim().is_empty() {
-            out.push(("PROTONPATH".into(), util::expand_path(&state.prefs.linux_proton).display().to_string()));
+    if state.os == Os::Linux {
+        let proton = match state.library.active_install() {
+            Some(i) if !i.proton.trim().is_empty() => i.proton.trim().to_string(),
+            _ => state.prefs.linux_proton.trim().to_string(),
+        };
+        if !proton.is_empty() {
+            out.push(("PROTONPATH".into(), util::expand_path(&proton).display().to_string()));
         }
+    }
     for (key, value) in env.environment() {
         // The variables above are resolved by the launcher itself; a stale value
         // in the file must not win over the account/portable paths.
@@ -180,6 +185,35 @@ pub fn plan(state: &State, env: &EnvFile) -> Result<LaunchPlan, String> {
     }
 }
 
+/// The Proton folder for a build: its own override, else the launcher default.
+pub fn proton_for(state: &State, install: Option<&crate::library::Install>) -> Option<PathBuf> {
+    let raw = match install {
+        Some(i) => i.proton.trim().to_string(),
+        None => state.library.active_install().map(|i| i.proton.trim().to_string()).unwrap_or_default(),
+    };
+    if !raw.is_empty() {
+        let p = util::expand_path(&raw);
+        if p.is_dir() {
+            return Some(p);
+        }
+    }
+    state.proton_path()
+}
+
+/// Wrap a planned command with a prefix such as `gamemoderun mangohud`.
+pub fn apply_wrapper(mut plan: LaunchPlan, wrapper: &str) -> LaunchPlan {
+    let mut tokens = shell_words(wrapper);
+    if tokens.is_empty() {
+        return plan;
+    }
+    let original = std::mem::replace(&mut plan.program, tokens.remove(0));
+    let mut args = tokens;
+    args.push(original);
+    args.extend(std::mem::take(&mut plan.args));
+    plan.args = args;
+    plan
+}
+
 /// A plan for one of larp.exe's own subcommands (`translate`, `recommend`,
 /// `zip-logs`, `config`), which on Linux must run inside the same Proton prefix.
 pub fn plan_larp_command(state: &State, env: &EnvFile, sub: &[String]) -> Result<LaunchPlan, String> {
@@ -190,8 +224,7 @@ pub fn plan_larp_command(state: &State, env: &EnvFile, sub: &[String]) -> Result
     let envs = base_env(state, env);
     match state.os {
         Os::Linux => {
-            let proton = state
-                .proton_path()
+            let proton = proton_for(state, None)
                 .ok_or_else(|| "No Proton found. Install GE-Proton or set a Proton path.".to_string())?;
             if procs::which("umu-run").is_none() {
                 return Err("umu-run is not installed (package: umu-launcher).".into());
@@ -199,7 +232,7 @@ pub fn plan_larp_command(state: &State, env: &EnvFile, sub: &[String]) -> Result
             let mut envs = envs;
             envs.push(("GAMEID".into(), "umu-default".into()));
             envs.push(("PROTONPATH".into(), proton.display().to_string()));
-            let mut args = vec![platform::to_wine_path(&larp)];
+            let mut args = vec![larp.display().to_string()];
             args.extend(sub.iter().cloned());
             Ok(LaunchPlan {
                 program: "umu-run".into(),
@@ -239,6 +272,51 @@ pub fn preflight(state: &State, env: &EnvFile) -> Vec<Check> {
             "not set".into(),
             "Choose game_scarlett_master.exe on the Play tab.",
         ),
+    }
+
+    // A build that is not in the Larp layout has its own program (script,
+    // AppImage or Windows exe) and does not need larp.exe or linux/run.sh.
+    if let Some(install) = state.library.active_install().filter(|i| i.layout != crate::library::Layout::Larp) {
+        use crate::library::Layout;
+        let detail_of = |p: std::path::PathBuf| procs::home_relative(&p);
+        match &install.layout {
+            Layout::Script { script } => {
+                let path = install.path.join(script);
+                push("Start script", path.is_file(), detail_of(path), "Set a start command in Library → Builds → Launch settings.");
+            }
+            Layout::Exe { exe } => {
+                let path = install.path.join(exe);
+                push("Program", path.is_file(), detail_of(path), "Reinstall the package or set a start command in Library → Builds → Launch settings.");
+            }
+            Layout::Native { file } => {
+                let path = install.path.join(file);
+                push("Program", path.is_file(), detail_of(path), "Reinstall the package or set a start command in Library → Builds → Launch settings.");
+            }
+            Layout::Source { build } => {
+                push("Start program", false, format!("source code, build with {build}"), "Build it from Library → Builds, or set a start command.");
+            }
+            Layout::Unknown => {
+                push("Start program", false, "not detected".into(), "Set a start command in Library → Builds → Launch settings.");
+            }
+            Layout::Larp => {}
+        }
+        if state.os == Os::Linux && matches!(install.layout, Layout::Exe { .. }) {
+            let umu = procs::which("umu-run").is_some();
+            push("umu-launcher", umu, if umu { "umu-run found".into() } else { "missing".into() }, "Install umu-launcher (Arch: pacman -S umu-launcher).");
+            match state.proton_path() {
+                Some(p) => push("Proton", true, procs::home_relative(&p), ""),
+                None => push("Proton", false, "no Proton found".into(), "Install GE-Proton 11-17+ or Proton Experimental through Steam."),
+            }
+        }
+        let notes: Vec<String> = env
+            .shadowed("LARP_GAME_EXE")
+            .then(|| "LARP_GAME_EXE is set in the config file".to_string())
+            .into_iter()
+            .collect();
+        for note in notes {
+            push("Config", true, note, "");
+        }
+        return checks;
     }
 
     let larp = state.larp_exe();
@@ -349,7 +427,7 @@ pub fn preflight(state: &State, env: &EnvFile) -> Vec<Check> {
 }
 
 /// A plan for a build that is not in the Larp layout: its own script, a
-/// Windows executable (through Proton on Linux) or a command the user wrote.
+/// Windows executable (through Proton on Linux) or a Linux-native program.
 /// The game path is passed as the first argument and in common variables.
 pub fn plan_generic(
     state: &State,
@@ -359,12 +437,14 @@ pub fn plan_generic(
     use crate::library::Layout;
     let game = state.game_exe();
     let mut envs = base_env(state, env);
+    set_default_env(&mut envs, "LARP_DATA_DIR", state.data_dir().join("data").display().to_string());
+    set_default_env(&mut envs, "LARP_CACHE_DIR", state.cache_dir().display().to_string());
     if let Some(game) = &game {
         for key in ["GAME_EXE", "VICTORY_GAME_EXE", "GTA_EXE"] {
             envs.push((key.into(), game.display().to_string()));
         }
         if let Some(dir) = game.parent() {
-            for key in ["GAME_DIR", "LARP_GAME_DIR"] {
+            for key in ["GAME_DIR", "LARP_GAME_DIR", "VICTORY_GAME_DIR"] {
                 envs.push((key.into(), dir.display().to_string()));
             }
         }
@@ -398,9 +478,20 @@ pub fn plan_generic(
     match &install.layout {
         Layout::Script { script } => {
             let path = dir.join(script);
-            let (program, mut args) = if script.ends_with(".ps1") {
-                ("powershell".to_string(), vec!["-NoProfile".into(), "-ExecutionPolicy".into(), "Bypass".into(), "-File".into(), path.display().to_string()])
-            } else if script.ends_with(".bat") || script.ends_with(".cmd") {
+            if !path.is_file() {
+                return Err(format!("start script not found: {}", path.display()));
+            }
+            let lower = script.to_lowercase();
+            let (program, mut args) = if lower.ends_with(".ps1") {
+                let shell = if state.os == Os::Windows { "powershell" } else { "pwsh" };
+                if state.os != Os::Windows && procs::which(shell).is_none() {
+                    return Err(format!("{script} is a PowerShell script; install pwsh or set a custom start command in Launch settings."));
+                }
+                (shell.to_string(), vec!["-NoProfile".into(), "-ExecutionPolicy".into(), "Bypass".into(), "-File".into(), path.display().to_string()])
+            } else if lower.ends_with(".bat") || lower.ends_with(".cmd") {
+                if state.os != Os::Windows {
+                    return Err(format!("{script} is a Windows batch script; set a custom start command in Launch settings."));
+                }
                 ("cmd".to_string(), vec!["/C".into(), path.display().to_string()])
             } else {
                 ("bash".to_string(), vec![path.display().to_string()])
@@ -414,26 +505,60 @@ pub fn plan_generic(
         }
         Layout::Exe { exe } => {
             let path = dir.join(exe);
+            if !path.is_file() {
+                return Err(format!("program not found: {}", path.display()));
+            }
             let game = game_arg.ok_or("No game executable chosen. Set it on the Play tab.")?;
+            // Larp-family builds (Larp, VIctory, Vodka, Tequesta, …) use
+            // `program run <game> --execute`; older/simple ones take just the game.
+            let cli = has_execute_cli(&path);
+            if dir.join("fsr").is_dir() {
+                set_default_env(&mut envs, "LARP_FSR_PATH", dir.join("fsr").display().to_string());
+            }
             match state.os {
-                Os::Windows => Ok(LaunchPlan {
-                    program: path.display().to_string(),
-                    args: vec![game],
-                    envs,
-                    dir: path.parent().map(|p| p.to_path_buf()),
-                    summary: format!("{exe} natively"),
-                }),
+                Os::Windows => {
+                    let mut args = Vec::new();
+                    if cli {
+                        args.push("run".into());
+                    }
+                    args.push(game);
+                    if cli {
+                        args.push("--execute".into());
+                        add_cli_tail(state, &mut args);
+                    }
+                    Ok(LaunchPlan {
+                        program: path.display().to_string(),
+                        args,
+                        envs,
+                        dir: path.parent().map(|p| p.to_path_buf()),
+                        summary: format!("{exe} natively"),
+                    })
+                }
                 Os::Linux => {
-                    let proton = state.proton_path().ok_or("No Proton found. Install GE-Proton or Proton Experimental.")?;
+                    let proton = proton_for(state, Some(install)).ok_or("No Proton found. Install GE-Proton or Proton Experimental.")?;
                     if procs::which("umu-run").is_none() {
                         return Err("umu-run is not installed (package: umu-launcher).".into());
                     }
                     envs.push(("GAMEID".into(), "umu-default".into()));
                     envs.push(("PROTONPATH".into(), proton.display().to_string()));
-                    let game_path = std::path::PathBuf::from(&game);
+                    // A Windows program reads Wine paths, not Unix ones.
+                    for (key, value) in &mut envs {
+                        if is_path_var(key) && value.starts_with('/') {
+                            *value = platform::to_wine_path(std::path::Path::new(value.as_str()));
+                        }
+                    }
+                    let mut args = vec![path.display().to_string()];
+                    if cli {
+                        args.push("run".into());
+                    }
+                    args.push(platform::to_wine_path(std::path::Path::new(&game)));
+                    if cli {
+                        args.push("--execute".into());
+                        add_cli_tail(state, &mut args);
+                    }
                     Ok(LaunchPlan {
                         program: "umu-run".into(),
-                        args: vec![path.display().to_string(), platform::to_wine_path(&game_path)],
+                        args,
                         envs,
                         dir: path.parent().map(|p| p.to_path_buf()),
                         summary: format!("{exe} through Proton"),
@@ -442,12 +567,105 @@ pub fn plan_generic(
                 Os::Other => Err("unsupported platform".into()),
             }
         }
+        Layout::Native { file } => {
+            let path = dir.join(file);
+            if !path.is_file() {
+                return Err(format!("program not found: {}", path.display()));
+            }
+            match state.os {
+                Os::Linux => {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        if let Ok(meta) = std::fs::metadata(&path) {
+                            let mut perm = meta.permissions();
+                            perm.set_mode(perm.mode() | 0o755);
+                            let _ = std::fs::set_permissions(&path, perm);
+                        }
+                    }
+                    Ok(LaunchPlan {
+                        program: path.display().to_string(),
+                        args: Vec::new(),
+                        envs,
+                        dir: path.parent().map(|p| p.to_path_buf()),
+                        summary: format!("{file} natively on Linux"),
+                    })
+                }
+                _ => Err(format!("{file} is a Linux-native program; it cannot run on this platform.")),
+            }
+        }
         Layout::Larp => plan(state, env),
         Layout::Source { build } => Err(format!("{} is source code: build it first ({build}) from the Builds tab.", install.name)),
         Layout::Unknown => Err(format!(
             "{} has no recognised start file. Set a start command for it on the Builds tab.",
             install.name
         )),
+    }
+}
+
+fn set_default_env(envs: &mut Vec<(String, String)>, key: &str, value: String) {
+    if !envs.iter().any(|(k, _)| k == key) {
+        envs.push((key.to_string(), value));
+    }
+}
+
+fn is_path_var(key: &str) -> bool {
+    matches!(
+        key,
+        "LARP_DATA_DIR"
+            | "LARP_CACHE_DIR"
+            | "LARP_FSR_PATH"
+            | "GAME_EXE"
+            | "VICTORY_GAME_EXE"
+            | "GTA_EXE"
+            | "GAME_DIR"
+            | "LARP_GAME_DIR"
+            | "VICTORY_GAME_DIR"
+    )
+}
+
+fn add_cli_tail(state: &State, args: &mut Vec<String>) {
+    let console = state.prefs.console.trim();
+    if console == "series-s" || console == "series-x" {
+        args.push("--console".into());
+        args.push(console.to_string());
+    }
+    if !state.prefs.stream_budget.trim().is_empty() {
+        args.push("--stream-budget".into());
+        args.push(state.prefs.stream_budget.trim().to_string());
+    }
+    if !state.prefs.card_budget.trim().is_empty() {
+        args.push("--card-budget".into());
+        args.push(state.prefs.card_budget.trim().to_string());
+    }
+    let tail: Vec<String> = state.prefs.extra_args.split_whitespace().map(str::to_string).collect();
+    if !tail.is_empty() {
+        args.push("--".into());
+        args.extend(tail);
+    }
+}
+
+/// Whether an executable understands the Larp-family `run <game> --execute`
+/// command line. The flag is compiled into every such runtime; simple ones and
+/// GUI launchers lack it and take the game path directly.
+pub fn has_execute_cli(path: &std::path::Path) -> bool {
+    use std::io::Read;
+    let Ok(mut file) = std::fs::File::open(path) else { return false };
+    let needle = b"--execute";
+    let mut buf = vec![0u8; 512 * 1024];
+    let mut carry: Vec<u8> = Vec::new();
+    loop {
+        let Ok(n) = file.read(&mut buf) else { return false };
+        if n == 0 {
+            return false;
+        }
+        let mut data = carry.split_off(0);
+        data.extend_from_slice(&buf[..n]);
+        if data.windows(needle.len()).any(|w| w == needle) {
+            return true;
+        }
+        let keep = (needle.len() - 1).min(data.len());
+        carry.extend_from_slice(&data[data.len() - keep..]);
     }
 }
 
@@ -478,4 +696,24 @@ pub fn shell_words(text: &str) -> Vec<String> {
         out.push(cur);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn detects_the_larp_family_execute_flag() {
+        let dir = std::env::temp_dir().join(format!("llauncher-cli-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let cli = dir.join("vodka.exe");
+        fs::write(&cli, b"MZ...run\0--execute\0--console\0").unwrap();
+        let gui = dir.join("plain.exe");
+        fs::write(&gui, b"MZ...just a launcher").unwrap();
+        assert!(has_execute_cli(&cli));
+        assert!(!has_execute_cli(&gui));
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
