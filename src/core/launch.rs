@@ -773,8 +773,12 @@ pub fn mapped_overrides(
 /// setup.sh can fetch when it is missing (VODKA-family bundles).
 pub fn ensure_build_prereqs(install: &crate::library::Install) -> Result<Option<String>, String> {
     use crate::library::Layout;
+    let mut notes = Vec::new();
+    if let Some(note) = crate::core::runtime_pack::ensure(install)? {
+        notes.push(note);
+    }
     if cfg!(not(target_os = "linux")) || !matches!(install.layout, Layout::Script { .. }) {
-        return Ok(None);
+        return Ok((!notes.is_empty()).then(|| notes.join("\n")));
     }
     let setup = install.path.join("linux/setup.sh");
     let Ok(text) = std::fs::read_to_string(&setup) else { return Ok(None) };
