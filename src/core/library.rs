@@ -265,6 +265,22 @@ impl Library {
                     install.layout = detected;
                     repaired = true;
                 }
+            } else if let Layout::Exe { exe } = &install.layout {
+                // Older installs picked the GUI launcher exe (revive.exe) over
+                // the sibling runtime (revive-runtime.exe). Upgrade them.
+                let p = install.path.join(exe);
+                let lower = exe.to_lowercase();
+                if !lower.contains("runtime")
+                    && let (Some(parent), Some(stem)) = (p.parent(), p.file_stem())
+                {
+                    let cand = parent.join(format!("{}-runtime.exe", stem.to_string_lossy()));
+                    if cand.is_file()
+                        && let Ok(rel) = cand.strip_prefix(&install.path)
+                    {
+                        install.layout = Layout::Exe { exe: rel.to_string_lossy().to_string() };
+                        repaired = true;
+                    }
+                }
             }
         }
         if repaired || removed_builtin {
