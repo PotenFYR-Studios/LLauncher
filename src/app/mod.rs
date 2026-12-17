@@ -271,6 +271,11 @@ pub enum CleanKind {
 pub enum AfterTask {
     RegisterInstall(library::Install),
     RefreshInstall(String),
+    BuildFinished(String),
+    /// The portable Windows cross-build tools finished downloading.
+    CrossTools(String),
+    /// The MSVC/Windows SDK cross tools finished downloading.
+    XwinTools(String),
     RemoveInstall(String),
     Components,
     Installed,
@@ -453,6 +458,14 @@ pub struct App {
     pub selected_source: Option<String>,
     /// Sources whose newest release should be installed once fetched (PortWatch "Install").
     pub pending_installs: std::collections::HashSet<String>,
+    /// Clone installs that should be built automatically once cloned (PortWatch Install/From source).
+    pub pending_builds: std::collections::HashSet<String>,
+    /// Sources that already used their one automatic fallback (source↔release).
+    pub fallback_used: std::collections::HashSet<String>,
+    /// Installs that already tried a Windows cross-build (MinGW stage).
+    pub cross_tried: std::collections::HashSet<String>,
+    /// Installs that already tried the MSVC/Windows SDK cross-build stage.
+    pub cross_msvc_tried: std::collections::HashSet<String>,
     /// Make this install active when it finishes.
     pub activate_next: Option<String>,
     /// Sources being updated from a library build → was that build active.
@@ -630,6 +643,10 @@ impl App {
             source_rx: Vec::new(),
             selected_source: None,
             pending_installs: Default::default(),
+            pending_builds: Default::default(),
+            fallback_used: Default::default(),
+            cross_tried: Default::default(),
+            cross_msvc_tried: Default::default(),
             activate_next: None,
             updating: Default::default(),
             library_checked: None,
@@ -755,9 +772,16 @@ impl App {
 
     /// Does the active build use this page?
     pub fn page_available(&self, page: &str, sub: &str) -> bool {
+        let video = self.is_larp()
+            || self.caps.schema.is_some()
+            || (self.caps.scanned
+                && ["LARP_UPSCALER", "LARP_FRAME_GENERATION", "LARP_FRAME_RATE", "LARP_DISPLAY_MODE", "LARP_HDR"]
+                    .iter()
+                    .any(|k| self.caps.supports(k)));
         match (page, sub) {
             ("video", "build") => self.caps.schema.is_some(),
-            ("video", _) | ("smart", _) | ("library", "updates") => self.is_larp(),
+            ("video", _) => video,
+            ("smart", _) | ("library", "updates") => self.is_larp(),
             ("settings", "tools") => true,
             _ => true,
         }
@@ -1378,12 +1402,18 @@ impl App {
                     self.st.library.installs.retain(|i| i.id != install.id);
                     let id = install.id.clone();
                     let runnable = install.layout.runnable();
+                    let pending_build = self.pending_builds.remove(&id);
                     self.st.library.installs.push(install);
                     self.st.save_library();
-                    let wanted = self.activate_next.as_deref() == Some(id.as_str());
-                    if wanted {
-                        self.activate_next = None;
-                    }
+                    let wanted = if pending_build && !runnable {
+                        false
+                    } else {
+                        let wanted = self.activate_next.as_deref() == Some(id.as_str());
+                        if wanted {
+                            self.activate_next = None;
+                        }
+                        wanted
+                    };
                     if self.auto_hidden || self.game.is_some() {
                         let name = self.install_by_id(&id).map(|i| i.name).unwrap_or_default();
                         self.notify("Build installed", &name);
@@ -1396,6 +1426,49 @@ impl App {
                                 self.auto_install(ids);
                             }
                         }
+                    }
+                    if pending_build && !runnable {
+                        let name = self.install_by_id(&id).map(|i| i.name).unwrap_or_default();
+                        let how = self.install_by_id(&id).and_then(|i| ops::build_method(&i));
+                        if let Some(how) = how {
+                            self.toast(format!("Cloned {name}; building from source ({how})…"));
+                            self.build_install(&id);
+                        } else {
+                            if self.activate_next.as_deref() == Some(id.as_str()) {
+                                self.activate_next = None;
+                            }
+                            self.toast_tone(
+                                format!("Cloned {name}, but no recognised build file (build.sh, Cargo.toml, CMakeLists.txt, Makefile, package.json…) was found. Set a start command in Launch settings."),
+                                2,
+                            );
+                        }
+                    }
+                } else {
+                    self.pending_builds.remove(&install.id);
+                    if self.activate_next.as_deref() == Some(install.id.as_str()) {
+                        self.activate_next = None;
+                    }
+                    let installer = matches!(&install.kind, library::InstallKind::Release { asset, .. } if crate::builds::is_installer_name(asset));
+                    if installer
+                        && !install.source.trim().is_empty()
+                        && crate::core::library::git_available()
+                        && self.fallback_used.insert(install.source.clone())
+                    {
+                        self.toast_tone(
+                            format!("{} could not be unpacked; cloning and building from source instead.", install.name),
+                            2,
+                        );
+                        self.clone_and_build_source(&install.source, true);
+                    } else if installer {
+                        let tail = logs.iter().rev().take(20).cloned().collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
+                        let err = match &result {
+                            Some(Err(e)) => e.clone(),
+                            _ => "the installer could not be unpacked".into(),
+                        };
+                        self.report_error(
+                            format!("Could not unpack {}", install.name),
+                            format!("{err}\n\n{tail}\n\nInstall 7-Zip, innoextract or msitools, or try another build."),
+                        );
                     }
                 }
             }
@@ -1417,9 +1490,122 @@ impl App {
                 if self.st.library.active.as_deref() == Some(id.as_str()) {
                     self.rescan_caps();
                 }
+                if self.activate_next.as_deref() == Some(id.as_str()) {
+                    self.activate_next = None;
+                    let runnable = self.install_by_id(&id).map(|i| i.layout.runnable()).unwrap_or(false);
+                    if runnable {
+                        self.activate_install(&id);
+                    } else {
+                        let name = self.install_by_id(&id).map(|i| i.name).unwrap_or_default();
+                        self.toast_tone(
+                            format!("Build finished for {name}, but no runnable program was found. Set a start command in Launch settings or check the build log."),
+                            2,
+                        );
+                    }
+                }
             }
+            AfterTask::BuildFinished(id) => {
+                if let Some(i) = self.st.library.installs.iter_mut().find(|i| i.id == id) {
+                    i.layout = library::detect_layout(&i.path);
+                    if matches!(i.kind, library::InstallKind::Clone { .. }) {
+                        let v = library::checkout_version(&i.path);
+                        if !v.is_empty() {
+                            i.version = v;
+                        }
+                    }
+                }
+                if let Some(i) = self.install_by_id(&id) {
+                    self.st.prepare_build_cache(&i);
+                }
+                self.st.save_library();
+                self.git_summaries.clear();
+                if self.st.library.active.as_deref() == Some(id.as_str()) {
+                    self.rescan_caps();
+                }
+                let built = matches!(result, Some(Ok(_)));
+                let runnable = self.install_by_id(&id).map(|i| i.layout.runnable()).unwrap_or(false);
+                let was_wanted = self.activate_next.as_deref() == Some(id.as_str());
+                if was_wanted {
+                    self.activate_next = None;
+                }
+                if built && runnable {
+                    if was_wanted {
+                        self.activate_install(&id);
+                    }
+                } else {
+                    let name = self.install_by_id(&id).map(|i| i.name.clone()).unwrap_or_default();
+                    let why = format!("Source build of {name} did not yield a runnable program.");
+                    let install = self.install_by_id(&id);
+                    let mut cross_started = false;
+                    if let Some(install) = &install
+                        && self.st.os == crate::core::platform::Os::Linux
+                        && !self.cross_tried.contains(&id)
+                        && let Some(how) = crate::core::cross::cross_how(install)
+                        && (crate::core::cross::windows_only(&install.path)
+                            || matches!(how.as_str(), "go build" | "dotnet build"))
+                        && crate::core::cross::host_missing(&how).is_empty()
+                    {
+                        self.cross_tried.insert(id.clone());
+                        self.start_cross_build(&id);
+                        cross_started = true;
+                    } else if let Some(install) = &install
+                        && self.st.os == crate::core::platform::Os::Linux
+                        && self.cross_tried.contains(&id)
+                        && !self.cross_msvc_tried.contains(&id)
+                        && let Some(how) = crate::core::cross::cross_how(install)
+                        && crate::core::cross::supports_msvc(&how)
+                        && crate::core::cross::host_missing(&how).is_empty()
+                    {
+                        self.cross_msvc_tried.insert(id.clone());
+                        self.start_msvc_cross_build(&id);
+                        cross_started = true;
+                    }
+                    if !cross_started && !install.is_some_and(|i| self.try_release_fallback(&i, &why)) {
+                        if built {
+                            self.toast_tone(
+                                format!("Build finished for {name}, but no runnable program was found. Set a start command in Launch settings."),
+                                2,
+                            );
+                        } else {
+                            let tail = logs.iter().rev().take(30).cloned().collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
+                            self.report_error(
+                                format!("Could not build {name}"),
+                                format!("The build command failed on this PC.\n\n{tail}\n\nCheck the Toolkit → Source build prerequisites for missing tools."),
+                            );
+                        }
+                    }
+                }
+            }
+            AfterTask::CrossTools(id) => match result.as_ref() {
+                Some(Ok(_)) => self.build_install_cross(&id),
+                Some(Err(err)) => {
+                    self.report_error(
+                        "Could not install the Windows cross-build tools",
+                        format!("{err}\n\nInstall innoextract/msitools or 7-Zip for a release package, or install mingw-w64-gcc + rustup target x86_64-pc-windows-gnu manually."),
+                    );
+                    if let Some(install) = self.install_by_id(&id) {
+                        self.try_release_fallback(&install, "The Windows cross-build tools could not be installed.");
+                    }
+                }
+                None => {}
+            },
+            AfterTask::XwinTools(id) => match result.as_ref() {
+                Some(Ok(_)) => self.build_install_msvc_cross(&id),
+                Some(Err(err)) => {
+                    self.report_error(
+                        "Could not install the MSVC cross-build tools",
+                        format!("{err}\n\nInstall clang and lld, or a release package with 7-Zip/innoextract/msitools."),
+                    );
+                    if let Some(install) = self.install_by_id(&id) {
+                        self.try_release_fallback(&install, "The MSVC cross-build tools could not be installed.");
+                    }
+                }
+                None => {}
+            },
             AfterTask::RemoveInstall(id) => match result {
                 Some(Ok(message)) => {
+                    self.st.prefs.last_played.remove(&id);
+                    self.st.save_prefs();
                     let removed_path = self.install_by_id(&id).map(|i| i.path);
                     let note = removed_path.map(|p| self.remove_build_shortcuts(&p)).unwrap_or_default();
                     let message = format!("{message}{note}");
@@ -1436,6 +1622,14 @@ impl App {
                         self.rescan_caps();
                     }
                     self.st.save_library();
+                    let fallback = if self.st.library.active.is_none() {
+                        self.st.library.installs.iter().filter(|i| i.layout.runnable()).max_by_key(|i| i.added).map(|i| i.id.clone())
+                    } else {
+                        None
+                    };
+                    if let Some(next) = fallback {
+                        self.activate_install(&next);
+                    }
                     self.sizes.invalidate();
                     self.facts.at = None;
                     self.toast(message);

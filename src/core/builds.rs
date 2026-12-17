@@ -107,16 +107,25 @@ impl Kind {
     }
 }
 
+/// Same rule as `Asset::kind` for an installer file name, usable before a
+/// download exists.
+pub fn is_installer_name(name: &str) -> bool {
+    let l = name.to_lowercase();
+    l.ends_with(".msi")
+        || (l.ends_with(".exe") && (l.contains("setup") || l.contains("installer") || l.contains("install-")))
+}
+
 impl Asset {
     pub fn os(&self) -> BuildOs {
         let n = self.name.to_lowercase();
         if n.contains("linux") || n.contains("appimage") || n.contains("flatpak") {
             BuildOs::Linux
-        } else if n.contains("windows")
-            || n.contains("win64")
-            || n.contains("win32")
-            || n.contains("win-x64")
-            || n.contains("win_x64")
+        } else if n.contains("macos") || n.contains("darwin") || n.contains("osx") || n.ends_with(".dmg") {
+            BuildOs::Other
+        } else if n.contains("win")
+            || n.contains("x64")
+            || n.contains("x86_64")
+            || n.contains("amd64")
             || n.ends_with(".exe")
             || n.ends_with(".msi")
         {
@@ -128,7 +137,7 @@ impl Asset {
 
     fn archive(&self) -> bool {
         let n = self.name.to_lowercase();
-        [".zip", ".7z", ".rar", ".tar.gz", ".tar.xz", ".tar.bz2", ".tgz"].iter().any(|e| n.ends_with(e))
+        [".zip", ".7z", ".rar", ".tar", ".tar.gz", ".tar.xz", ".tar.bz2", ".tgz"].iter().any(|e| n.ends_with(e))
     }
 
     pub fn flavor(&self) -> Flavor {
@@ -790,6 +799,9 @@ mod tests {
     #[test]
     fn ranks_the_matching_platform_first() {
         let linux = asset("larp-x-linux-FULL.zip");
+        assert_eq!(linux.os(), BuildOs::Linux);
+        assert_eq!(asset("delphinium-x64.zip").os(), BuildOs::Windows);
+        assert_eq!(asset("app-darwin-x64.zip").os(), BuildOs::Other);
         let windows = asset("larp-x-windows-nvidia-FULL.zip");
         assert!(linux.fit(Os::Linux, "amd") > windows.fit(Os::Linux, "amd"));
         assert!(windows.fit(Os::Windows, "nvidia") > linux.fit(Os::Windows, "nvidia"));

@@ -2,14 +2,14 @@ name: CI
 
 on:
   push:
-    branches-ignore: [main, master]
+    branches: ["**"]
     paths-ignore:
-      - "**.md"
+      - "**/*.md"
       - "docs/**"
       - ".github/ISSUE_TEMPLATE/**"
   pull_request:
     paths-ignore:
-      - "**.md"
+      - "**/*.md"
       - "docs/**"
       - ".github/ISSUE_TEMPLATE/**"
   workflow_dispatch:
@@ -20,16 +20,18 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
 
 jobs:
   check:
     name: ${{ matrix.name }}
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: "🐧 Linux", os: ubuntu-latest }
-          - { name: "🪟 Windows", os: windows-latest }
+          - { name: "🐧 Linux", os: ubuntu-22.04, key: linux }
+          - { name: "🪟 Windows", os: windows-latest, key: windows }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -46,15 +48,22 @@ jobs:
           components: clippy
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ci-${{ matrix.key }}
 
       - name: 🧪 Test
         run: cargo test --locked
 
       - name: 🔎 Clippy (advisory)
-        run: cargo clippy --locked
+        run: cargo clippy --locked --all-targets -- -D warnings
         continue-on-error: true
 
       # A debug build reuses what the tests already compiled. The optimized
       # release build only runs in the release workflow.
       - name: 🔨 Build
         run: cargo build --locked
+
+      - name: 📊 Summary
+        if: always()
+        shell: bash
+        run: echo "### ${{ matrix.name }} — ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"

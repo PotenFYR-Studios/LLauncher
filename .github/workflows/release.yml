@@ -11,7 +11,7 @@ on:
   push:
     branches: [main, master]
     paths-ignore:
-      - "**.md"
+      - "**/*.md"
       - "docs/**"
       - ".github/ISSUE_TEMPLATE/**"
   workflow_dispatch:
@@ -22,14 +22,15 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
 
 jobs:
   meta:
@@ -47,16 +48,22 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "### 🏷️ Version v$version" >> "$GITHUB_STEP_SUMMARY"
 
-  # Tests run once, on Linux, in parallel with the builds. Running them inside
-  # every build job meant a full extra debug compile per platform; CI already
-  # tests Linux and Windows on every branch and pull request.
+  # Tests run on Linux and Windows in parallel with the builds.
   test:
-    name: 🧪 Test
-    runs-on: ubuntu-22.04
+    name: 🧪 Test (${{ matrix.name }})
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "🐧 Linux", os: ubuntu-22.04, key: linux }
+          - { name: "🪟 Windows", os: windows-latest, key: windows }
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
 
       - name: Linux build dependencies
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -66,7 +73,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: test
+          key: test-${{ matrix.key }}
 
       - name: 🧪 Test
         run: cargo test --locked
@@ -74,6 +81,7 @@ jobs:
   build:
     name: ${{ matrix.name }}
     needs: meta
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -144,6 +152,7 @@ jobs:
           name: ${{ matrix.platform }}
           path: llauncher-${{ needs.meta.outputs.version }}-${{ matrix.platform }}
           if-no-files-found: error
+          retention-days: 7
 
       - uses: actions/upload-artifact@v7
         if: runner.os == 'Windows'
@@ -151,6 +160,7 @@ jobs:
           name: ${{ matrix.platform }}
           path: llauncher-${{ needs.meta.outputs.version }}-${{ matrix.platform }}.exe
           if-no-files-found: error
+          retention-days: 7
 
   publish:
     name: 🚀 Publish
@@ -158,8 +168,10 @@ jobs:
     # Publish when the tests passed and every platform build is in hand: the
     # check below lists each one, so a missing build blocks the release instead
     # of shipping a partial set.
-    if: ${{ !cancelled() && needs.meta.result == 'success' && needs.test.result == 'success' }}
+    if: ${{ !cancelled() && needs.meta.result == 'success' && needs.test.result == 'success' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       VERSION: ${{ needs.meta.outputs.version }}

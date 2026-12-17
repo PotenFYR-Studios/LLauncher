@@ -366,24 +366,89 @@ pub fn migrate_settings(state: &mut State, target_id: &str) -> Result<String, St
 // 15. Source build prerequisites
 // ---------------------------------------------------------------------------
 
+pub fn tool_hint(tool: &str) -> String {
+    let windows = cfg!(windows);
+    match tool {
+        "git" if windows => "winget install Git.Git".into(),
+        "git" => "sudo pacman -S git".into(),
+        "cargo" if windows => "winget install Rustlang.Rustup".into(),
+        "cargo" => "sudo pacman -S rustup && rustup default stable".into(),
+        "cmake" if windows => "winget install Kitware.CMake".into(),
+        "cmake" => "sudo pacman -S cmake".into(),
+        "make" if windows => "install make (MSYS2 / ezwinports)".into(),
+        "make" => "sudo pacman -S make".into(),
+        "msbuild" if windows => "winget install Microsoft.VisualStudio.2022.BuildTools".into(),
+        "msbuild" => "install .NET SDK / Mono build tools".into(),
+        "meson" => if windows { "pip install meson".to_string() } else { "sudo pacman -S meson".into() },
+        "ninja" if windows => "winget install Ninja-build.Ninja".into(),
+        "ninja" => "sudo pacman -S ninja".into(),
+        "go" if windows => "winget install GoLang.Go".into(),
+        "go" => "sudo pacman -S go".into(),
+        "dotnet" if windows => "winget install Microsoft.DotNet.SDK.8".into(),
+        "dotnet" => "sudo pacman -S dotnet-sdk".into(),
+        "npm" if windows => "winget install OpenJS.NodeJS.LTS".into(),
+        "npm" => "sudo pacman -S npm".into(),
+        "pnpm" if windows => "corepack enable pnpm".into(),
+        "pnpm" => "sudo pacman -S pnpm".into(),
+        "yarn" if windows => "corepack enable yarn".into(),
+        "yarn" => "sudo pacman -S yarn".into(),
+        "bun" if windows => "winget install Oven-sh.Bun".into(),
+        "bun" => "curl -fsSL https://bun.sh/install | bash".into(),
+        "powershell" if windows => "built in to Windows".into(),
+        "powershell" => "sudo pacman -S powershell".into(),
+        "bash" if windows => "install Git for Windows (includes Git Bash)".into(),
+        "bash" => "sudo pacman -S bash".into(),
+        "cmd" => "built in to Windows (not available on Linux; use a release/installer there)".into(),
+        "7z" if windows => "winget install 7zip.7zip".into(),
+        "7z" => "sudo pacman -S 7zip".into(),
+        "innoextract" if windows => "install innoextract (MSYS2) for Inno Setup installers".into(),
+        "innoextract" => "sudo pacman -S innoextract".into(),
+        "msiextract" if windows => "install msitools (MSYS2) for MSI installers".into(),
+        "msiextract" => "sudo pacman -S msitools".into(),
+        other => format!("install {other}"),
+    }
+}
+
+/// Tools a source build needs, with platform-specific install hints.
 pub fn build_prereqs(install: &Install) -> Vec<(String, bool, String)> {
-    let mut out = Vec::new();
     let path = &install.path;
-    if path.join("Cargo.toml").is_file() {
-        out.push(("cargo".into(), procs::which("cargo").is_some(), "cargo build --release".into()));
-    }
-    if path.join("CMakeLists.txt").is_file() {
-        out.push(("cmake".into(), procs::which("cmake").is_some(), "cmake -S . -B build".into()));
-    }
-    if path.join("build.sh").is_file() || path.join("install.sh").is_file() {
-        out.push(("bash".into(), !cfg!(windows), "build script".into()));
-    }
-    if path.join("build.ps1").is_file() {
-        out.push(("powershell".into(), cfg!(windows) || procs::which("pwsh").is_some(), "build.ps1".into()));
-    }
-    if path.join("package.json").is_file() {
-        let pm = ["bun", "npm", "pnpm"].iter().find(|t| procs::which(t).is_some()).map(|s| s.to_string());
-        out.push(("node package manager".into(), pm.is_some(), pm.unwrap_or("bun / npm".into())));
+    let how = match &install.layout {
+        crate::library::Layout::Source { build } => build.clone(),
+        _ => library::source_build_marker(path).unwrap_or_default(),
+    };
+    let mut out: Vec<(String, bool, String)> = Vec::new();
+    let mut need = |tool: &str, ok: bool| {
+        if !out.iter().any(|(t, _, _)| t == tool) {
+            out.push((tool.to_string(), ok, tool_hint(tool)));
+        }
+    };
+    if how == "build.sh" || how == "install.sh" {
+        need("bash", library::bash_available());
+    } else if how == "build.ps1" {
+        need("powershell", cfg!(windows) || procs::which("pwsh").is_some());
+    } else if how == "build.bat" || how == "build.cmd" {
+        need("cmd", cfg!(windows));
+    } else if how == "cargo build --release" {
+        need("cargo", procs::which("cargo").is_some());
+    } else if how == "cmake" {
+        need("cmake", procs::which("cmake").is_some());
+        if cfg!(windows) {
+            need("msbuild", procs::which("msbuild").is_some() || procs::which("cl").is_some() || procs::which("ninja").is_some());
+        } else {
+            need("make", procs::which("make").is_some() || procs::which("ninja").is_some());
+        }
+    } else if how == "meson" {
+        need("meson", procs::which("meson").is_some());
+        need("ninja", procs::which("ninja").is_some());
+    } else if how == "go build" {
+        need("go", procs::which("go").is_some());
+    } else if how == "make" {
+        need("make", procs::which("make").is_some());
+    } else if how == "dotnet build" {
+        need("dotnet", procs::which("dotnet").is_some());
+    } else if !how.is_empty() && (how.contains(" && ") || how.starts_with("npm ") || how.starts_with("pnpm ") || how.starts_with("yarn ") || how.starts_with("bun ")) {
+        let manager = how.split_whitespace().next().unwrap_or("npm");
+        need(manager, procs::which(manager).is_some());
     }
     out
 }

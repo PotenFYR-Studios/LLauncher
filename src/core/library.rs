@@ -257,6 +257,14 @@ impl Library {
                 install.path = root;
                 install.layout = detect_layout(&install.path);
                 repaired = true;
+            } else if install.layout == Layout::Unknown {
+                // Files may have been fixed outside the launcher (or unpacked
+                // by an older version); pick the layout up again.
+                let detected = detect_layout(&install.path);
+                if detected != Layout::Unknown {
+                    install.layout = detected;
+                    repaired = true;
+                }
             }
         }
         if repaired || removed_builtin {
@@ -403,7 +411,10 @@ fn looks_like_build(p: &Path) -> bool {
     })
 }
 
-const SKIP_DIRS: &[&str] = &[".git", "node_modules", "__macosx", "target", "pfx", "drive_c", "shaders", "docs", "licenses", "logs"];
+const SKIP_DIRS: &[&str] = &[
+    ".git", "node_modules", "__macosx", "target", "pfx", "drive_c", "shaders", "docs", "licenses", "logs",
+    "cmakefiles", "incremental", "deps", "obj",
+];
 const HELPER_MARKS: &[&str] = &[
     "setup", "install", "unins", "vc_redist", "dxsetup", "crash", "update", "get-runtime", "redist",
     "report", "helper", "watch", "self-test", "package", "build", "publish",
@@ -422,42 +433,222 @@ fn find_layout_candidates(
         let p = e.path();
         let name = e.file_name().to_string_lossy().to_string();
         let lower = name.to_lowercase();
-        if lower.starts_with('.') {
+        if lower.starts_with('.') || lower.starts_with('$') {
             continue;
         }
         if p.is_dir() {
+            // Cargo's target is huge, but its release/debug binaries (host and
+            // cross targets such as x86_64-pc-windows-gnu/release) are what a
+            // built Rust source checkout starts.
+            if lower == "target" {
+                let count = |s: &Vec<(usize, String)>, n: &Vec<(usize, String)>, e: &Vec<(usize, String, bool)>| s.len() + n.len() + e.len();
+                let before = count(scripts, natives, exes);
+                for sub in ["release", "debug"] {
+                    let d = p.join(sub);
+                    if d.is_dir() {
+                        find_output_candidates(&d, base, depth + 1, scripts, natives, exes);
+                    }
+                }
+                if count(scripts, natives, exes) == before
+                    && let Ok(entries) = fs::read_dir(&p)
+                {
+                    for entry in entries.flatten() {
+                        let triple = entry.path();
+                        if !triple.is_dir() {
+                            continue;
+                        }
+                        for sub in ["release", "debug"] {
+                            let d = triple.join(sub);
+                            if d.is_dir() {
+                                find_output_candidates(&d, base, depth + 1, scripts, natives, exes);
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
             if depth >= 3 || SKIP_DIRS.contains(&lower.as_str()) {
                 continue;
             }
             find_layout_candidates(&p, base, depth + 1, scripts, natives, exes);
             continue;
         }
-        let rel = p.strip_prefix(base).unwrap_or(&p).to_string_lossy().replace('\\', "/");
-        if lower.ends_with(".exe") {
-            let helper = HELPER_MARKS.iter().any(|m| lower.contains(m));
-            if !helper {
-                exes.push((depth, rel, lower.contains("launcher")));
-            }
-        } else if lower.ends_with(".appimage") {
-            natives.push((depth, rel));
-        } else if lower.ends_with(".sh") {
-            if !cfg!(windows) {
-                let stem = lower.trim_end_matches(".sh");
-                let wants = ["run", "play", "launch", "start"].iter().any(|k| stem == *k || stem.starts_with(&format!("{k}-")) || stem.starts_with(&format!("{k}_")) || stem.ends_with(&format!("-{k}")));
-                let helper = HELPER_MARKS.iter().any(|m| stem.contains(m));
-                if wants && !helper {
-                    scripts.push((depth, rel));
-                }
-            }
-        } else if cfg!(windows) && (lower.ends_with(".ps1") || lower.ends_with(".bat") || lower.ends_with(".cmd")) {
-            let stem = lower.rsplit_once('.').map(|(s, _)| s).unwrap_or(&lower);
-            let wants = ["run", "play", "launch", "start"].iter().any(|k| stem == *k || stem.starts_with(&format!("{k}-")) || stem.starts_with(&format!("{k}_")));
+        classify_file(&p, base, depth, scripts, natives, exes);
+    }
+}
+
+fn classify_file(path: &Path, base: &Path, depth: usize, scripts: &mut Vec<(usize, String)>, natives: &mut Vec<(usize, String)>, exes: &mut Vec<(usize, String, bool)>) {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let lower = name.to_lowercase();
+    let rel = path.strip_prefix(base).unwrap_or(path).to_string_lossy().replace('\\', "/");
+    if lower.ends_with(".exe") {
+        let helper = HELPER_MARKS.iter().any(|m| lower.contains(m));
+        if !helper {
+            exes.push((depth, rel, lower.contains("launcher")));
+        }
+    } else if lower.ends_with(".appimage") {
+        natives.push((depth, rel));
+    } else if lower.ends_with(".sh") {
+        if !cfg!(windows) {
+            let stem = lower.trim_end_matches(".sh");
+            let wants = ["run", "play", "launch", "start"].iter().any(|k| stem == *k || stem.starts_with(&format!("{k}-")) || stem.starts_with(&format!("{k}_")) || stem.ends_with(&format!("-{k}")));
             let helper = HELPER_MARKS.iter().any(|m| stem.contains(m));
             if wants && !helper {
                 scripts.push((depth, rel));
             }
         }
+    } else if cfg!(windows) && (lower.ends_with(".ps1") || lower.ends_with(".bat") || lower.ends_with(".cmd")) {
+        let stem = lower.rsplit_once('.').map(|(s, _)| s).unwrap_or(&lower);
+        let wants = ["run", "play", "launch", "start"].iter().any(|k| stem == *k || stem.starts_with(&format!("{k}-")) || stem.starts_with(&format!("{k}_")));
+        let helper = HELPER_MARKS.iter().any(|m| stem.contains(m));
+        if wants && !helper {
+            scripts.push((depth, rel));
+        }
+    } else if !cfg!(windows) && is_elf(path) {
+        let helper = HELPER_MARKS.iter().any(|m| lower.contains(m));
+        if !helper {
+            natives.push((depth, rel));
+        }
     }
+}
+
+fn is_elf(path: &Path) -> bool {
+    use std::io::Read;
+    let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if name.contains(".so") || name.ends_with(".o") || name.ends_with(".a") || name.ends_with(".rlib") {
+        return false;
+    }
+    let Ok(meta) = fs::metadata(path) else { return false };
+    if !meta.is_file() || meta.len() < 4 {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o111 == 0 {
+            return false;
+        }
+    }
+    let Ok(mut f) = fs::File::open(path) else { return false };
+    let mut magic = [0u8; 4];
+    f.read_exact(&mut magic).is_ok() && magic == *b"\x7fELF"
+}
+
+fn find_output_candidates(dir: &Path, base: &Path, depth: usize, scripts: &mut Vec<(usize, String)>, natives: &mut Vec<(usize, String)>, exes: &mut Vec<(usize, String, bool)>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let p = e.path();
+        if p.is_file() {
+            classify_file(&p, base, depth, scripts, natives, exes);
+        }
+    }
+}
+
+fn node_build_command(dir: &Path) -> Option<String> {
+    let pkg = dir.join("package.json");
+    let text = util::read_text(&pkg)?;
+    let json: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let scripts = json.get("scripts")?;
+    if scripts.get("build").is_none() && scripts.get("tauri").is_none() {
+        return None;
+    }
+    let manager = if dir.join("bun.lock").is_file() || dir.join("bun.lockb").is_file() {
+        "bun"
+    } else if dir.join("pnpm-lock.yaml").is_file() {
+        "pnpm"
+    } else if dir.join("yarn.lock").is_file() {
+        "yarn"
+    } else {
+        "npm"
+    };
+    let install = match manager {
+        "bun" => "bun install && ",
+        "pnpm" => "pnpm install && ",
+        "yarn" => "yarn install && ",
+        "npm" if dir.join("package-lock.json").is_file() || dir.join("npm-shrinkwrap.json").is_file() => "npm ci && ",
+        _ => "npm install && ",
+    };
+    let script = if scripts.get("build").is_some() { "build" } else { "tauri build" };
+    Some(match manager {
+        "bun" => format!("{install}bun run {script}"),
+        "pnpm" => format!("{install}pnpm run {script}"),
+        "yarn" => format!("{install}yarn {script}"),
+        _ => format!("{install}npm run {script}"),
+    })
+}
+
+/// A Unix shell, including Git Bash on Windows where builds ship build.sh.
+pub fn bash_program() -> Option<String> {
+    if let Some(p) = crate::procs::which("bash") {
+        return Some(p.display().to_string());
+    }
+    for path in ["C:\\Program Files\\Git\\bin\\bash.exe", "C:\\Program Files\\Git\\usr\\bin\\bash.exe"] {
+        if Path::new(path).is_file() {
+            return Some(path.to_string());
+        }
+    }
+    None
+}
+
+pub fn bash_available() -> bool {
+    bash_program().is_some()
+}
+
+/// How a source checkout builds, from the files it actually ships.
+pub fn source_build_marker(dir: &Path) -> Option<String> {
+    let scripts: [(&str, &str, bool); 5] = [
+        ("build.sh", "build.sh", bash_available()),
+        ("install.sh", "install.sh", bash_available()),
+        ("build.ps1", "build.ps1", cfg!(windows) || crate::procs::which("pwsh").is_some()),
+        ("build.bat", "build.bat", cfg!(windows)),
+        ("build.cmd", "build.cmd", cfg!(windows)),
+    ];
+    let markers: [(&str, &str); 7] = [
+        ("Cargo.toml", "cargo build --release"),
+        ("CMakeLists.txt", "cmake"),
+        ("meson.build", "meson"),
+        ("go.mod", "go build"),
+        ("Makefile", "make"),
+        ("GNUmakefile", "make"),
+        ("makefile", "make"),
+    ];
+    // Prefer a build script that can run on this platform, so a Windows
+    // build.ps1 beside Cargo.toml does not hide cargo on Linux.
+    for (file, how, available) in scripts {
+        if available && dir.join(file).is_file() {
+            return Some(how.to_string());
+        }
+    }
+    for (file, how) in markers {
+        if dir.join(file).is_file() {
+            return Some(how.to_string());
+        }
+    }
+    if let Ok(entries) = fs::read_dir(dir) {
+        let dotnet = entries
+            .flatten()
+            .any(|e| {
+                let p = e.path();
+                p.is_file()
+                    && p.extension()
+                        .and_then(|x| x.to_str())
+                        .is_some_and(|x| x.eq_ignore_ascii_case("sln") || x.eq_ignore_ascii_case("csproj"))
+            });
+        if dotnet {
+            return Some("dotnet build".into());
+        }
+    }
+    if let Some(found) = node_build_command(dir) {
+        return Some(found);
+    }
+    // No runnable build tool here, but keep the marker so the launcher can
+    // say what tool is missing (e.g. build.ps1 on Linux without pwsh).
+    for (file, how, _) in scripts {
+        if dir.join(file).is_file() {
+            return Some(how.to_string());
+        }
+    }
+    None
 }
 
 /// Pick how a folder starts, whatever its package looks like: a Larp build,
@@ -473,7 +664,28 @@ pub fn detect_layout(dir: &Path) -> Layout {
     let mut exes = Vec::new();
     find_layout_candidates(dir, dir, 0, &mut scripts, &mut natives, &mut exes);
     scripts.sort();
-    natives.sort();
+    natives.sort_by_key(|(depth, path)| (path.to_lowercase().contains("launcher"), *depth, path.len(), path.clone()));
+    let build = source_build_marker(dir);
+    // A repository with a build system but only dev helper scripts is source
+    // code, not a runnable package. Once the build leaves an executable (in
+    // the tree or Cargo's target/release), that artifact starts instead.
+    if let Some(build) = &build {
+        exes.sort_by_key(|(depth, path, launcher)| (*launcher, *depth, path.len()));
+        let native = natives.iter().cloned().find(|(_, p)| in_build_output(p));
+        let exe = exes.iter().cloned().find(|(_, p, _)| in_build_output(p));
+        if cfg!(unix) {
+            if let Some((_, file)) = native {
+                return Layout::Native { file };
+            }
+        }
+        if let Some((_, exe, _)) = exe {
+            return Layout::Exe { exe };
+        }
+        if let Some((_, file)) = natives.iter().cloned().find(|(_, p)| in_build_output(p)) {
+            return Layout::Native { file };
+        }
+        return Layout::Source { build: build.clone() };
+    }
     if let Some((_, script)) = scripts.first() {
         return Layout::Script { script: script.clone() };
     }
@@ -483,25 +695,13 @@ pub fn detect_layout(dir: &Path) -> Layout {
         }
     }
     // Prefer a real program over a launcher/helper, then a shallow, short path.
-    exes.sort_by_key(|(depth, path, launcher)| (*launcher, *depth, path.len()));
-    if let Some((_, exe, _)) = exes.first() {
-        return Layout::Exe { exe: exe.clone() };
+    if let Some((_, exe, _)) = pick_exe(&mut exes) {
+        return Layout::Exe { exe };
     }
     if cfg!(unix)
         && let Some((_, file)) = natives.first() {
             return Layout::Native { file: file.clone() };
         }
-    for (file, how) in [
-        ("build.sh", "build.sh"),
-        ("install.sh", "install.sh"),
-        ("build.ps1", "build.ps1"),
-        ("Cargo.toml", "cargo build --release"),
-        ("CMakeLists.txt", "cmake"),
-    ] {
-        if dir.join(file).is_file() {
-            return Layout::Source { build: how.into() };
-        }
-    }
     // A package that wraps everything in one folder.
     if let Ok(entries) = fs::read_dir(dir) {
         let dirs: Vec<PathBuf> = entries
@@ -523,6 +723,19 @@ pub fn detect_layout(dir: &Path) -> Layout {
         }
     }
     Layout::Unknown
+}
+
+fn pick_exe(exes: &mut Vec<(usize, String, bool)>) -> Option<(usize, String, bool)> {
+    exes.sort_by_key(|(depth, path, launcher)| (*launcher, *depth, path.len()));
+    exes.first().cloned()
+}
+
+fn in_build_output(rel: &str) -> bool {
+    let rel = rel.to_lowercase();
+    !rel.contains('/')
+        || ["target/", "build/", "build-", "dist/", "out/", "bin/", "release/", "binaries/", "publish/", "cmake-build-", "x64/", "x86/"]
+            .iter()
+            .any(|p| rel.starts_with(p))
 }
 
 // ---------------------------------------------------------------------------
@@ -693,15 +906,37 @@ pub fn git_summary(dir: &Path) -> Option<String> {
 /// Build a source checkout with its own script. Runs the project's code: the
 /// UI asks first and shows the exact command.
 pub fn build_command(dir: &Path, how: &str) -> Option<std::process::Command> {
+    let shell = |line: &str| {
+        let mut c = if cfg!(windows) {
+            let mut c = std::process::Command::new("cmd");
+            c.args(["/C", line]);
+            c
+        } else {
+            let mut c = std::process::Command::new("sh");
+            c.args(["-c", line]);
+            c
+        };
+        c.current_dir(dir);
+        c
+    };
     let mut cmd = match how {
         "build.sh" | "install.sh" => {
-            let mut c = std::process::Command::new("bash");
-            c.arg(dir.join(how));
+            let mut c = std::process::Command::new(bash_program().unwrap_or_else(|| "bash".into()));
+            let script = dir.join(how).to_string_lossy().replace('\\', "/");
+            c.arg(script);
             c
         }
         "build.ps1" => {
-            let mut c = std::process::Command::new("powershell");
+            let mut c = std::process::Command::new(if cfg!(windows) { "powershell" } else { "pwsh" });
             c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(dir.join(how));
+            c
+        }
+        "build.bat" | "build.cmd" => {
+            if !cfg!(windows) {
+                return None;
+            }
+            let mut c = std::process::Command::new("cmd");
+            c.args(["/C", &format!("\"{}\"", dir.join(how).display())]);
             c
         }
         "cargo build --release" => {
@@ -709,23 +944,38 @@ pub fn build_command(dir: &Path, how: &str) -> Option<std::process::Command> {
             c.args(["build", "--release"]);
             c
         }
-        "cmake" => {
-            let mut c = if cfg!(windows) {
-                let mut c = std::process::Command::new("cmd");
-                c.args(["/C", "cmake -S . -B build && cmake --build build"]);
-                c
+        "cmake" => return Some(shell("cmake -S . -B build && cmake --build build")),
+        "meson" => return Some(shell("meson setup build && meson compile -C build")),
+        "go build" => {
+            let line = if cfg!(windows) {
+                "if not exist build mkdir build && go build -o build ."
             } else {
-                let mut c = std::process::Command::new("sh");
-                c.args(["-c", "cmake -S . -B build && cmake --build build"]);
-                c
+                "mkdir -p build && go build -o build ."
             };
+            return Some(shell(line));
+        }
+        "make" => {
+            let mut c = std::process::Command::new("make");
             c.current_dir(dir);
             c
+        }
+        "dotnet build" => {
+            let mut c = std::process::Command::new("dotnet");
+            c.args(["build", "-c", "Release"]);
+            c
+        }
+        h if h.contains(" && ") || h.starts_with("npm ") || h.starts_with("pnpm ") || h.starts_with("yarn ") || h.starts_with("bun ") => {
+            return Some(shell(h));
         }
         _ => return None,
     };
     cmd.current_dir(dir);
     Some(cmd)
+}
+
+/// Run a prebuilt command with progress logging (used by cross-builds).
+pub fn run_command(cmd: std::process::Command, tx: &Sender<TaskMsg>, cancel: &AtomicBool) -> Result<(), String> {
+    run_streaming(cmd, tx, cancel, 0.0, 1.0)
 }
 
 pub fn run_build(dir: &Path, how: &str, tx: &Sender<TaskMsg>, cancel: &AtomicBool) -> Result<(), String> {
@@ -751,7 +1001,7 @@ pub fn package_root(dir: &Path) -> PathBuf {
         .filter(|p| p.is_dir())
         .filter(|p| {
             let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            !name.starts_with('.') && name != "__MACOSX"
+            !name.starts_with('.') && !name.starts_with('$') && name != "__MACOSX"
         })
         .filter(|p| is_larp(p))
         .collect();
@@ -773,7 +1023,14 @@ fn flatten_wrapper(dest: &Path) -> Result<(), String> {
         .flatten()
         .map(|e| e.path())
         .filter(|p| *p != inner)
-        .filter(|p| p.file_name().map(|n| n != "__MACOSX").unwrap_or(true))
+        .filter(|p| {
+            p.file_name()
+                .map(|n| {
+                    let n = n.to_string_lossy();
+                    n != "__MACOSX" && !n.starts_with('$')
+                })
+                .unwrap_or(true)
+        })
         .count();
     if others > 0 {
         return Ok(());
@@ -847,9 +1104,44 @@ pub fn install_package(archive: &Path, dest: &Path) -> Result<Layout, String> {
     }
     fs::create_dir_all(dest).map_err(|e| e.to_string())?;
     let lower = archive.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let is_archive = [".zip", ".7z", ".rar", ".tar.gz", ".tar.xz", ".tar.bz2", ".tgz"].iter().any(|e| lower.ends_with(e));
-    let result = if is_archive {
+    let is_archive = [".zip", ".7z", ".rar", ".tar", ".tar.gz", ".tar.xz", ".tar.bz2", ".tgz"].iter().any(|e| lower.ends_with(e));
+    let is_installer = crate::builds::is_installer_name(&lower);
+    let result: Result<(), String> = if is_archive {
         crate::components::extract_any(archive, dest).and_then(|_| flatten_wrapper(dest))
+    } else if is_installer {
+        let tools = crate::components::installer_tool_names();
+        if tools.is_empty() {
+            Err("no installer unpacker found: install 7-Zip, innoextract or msitools, or use Source in PortWatch".into())
+        } else {
+            let mut errors = Vec::new();
+            let mut unpacked = false;
+            for tool in &tools {
+                let _ = fs::remove_dir_all(dest);
+                if let Err(e) = fs::create_dir_all(dest) {
+                    errors.push(format!("{tool}: {e}"));
+                    continue;
+                }
+                match crate::components::run_installer_tool(tool, archive, dest) {
+                    Ok(()) => {
+                        let _ = flatten_wrapper(dest);
+                        if detect_layout(dest) != Layout::Unknown {
+                            unpacked = true;
+                            break;
+                        }
+                        errors.push(format!("{tool}: unpacked but held no runnable program"));
+                    }
+                    Err(e) => errors.push(e),
+                }
+            }
+            if unpacked {
+                Ok(())
+            } else {
+                Err(format!(
+                    "could not unpack the installer ({}). Install innoextract (pacman -S innoextract) or msitools (pacman -S msitools) and retry, or use Source in PortWatch.",
+                    errors.join("; ")
+                ))
+            }
+        }
     } else {
         // Single-file releases: a standalone .exe, AppImage, .msi, …
         fs::copy(archive, dest.join(&lower)).map(|_| ()).map_err(|e| e.to_string())
@@ -1022,6 +1314,112 @@ mod tests {
         let layout = install_package(&src, &dest).unwrap();
         assert_eq!(layout, Layout::Exe { exe: "port-gellhorn.exe".into() });
         assert!(dest.join("port-gellhorn.exe").is_file());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn tar_gz_packages_are_unpacked_fully() {
+        let base = std::env::temp_dir().join(format!("llauncher-targz-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let src = base.join("pkg");
+        fs::create_dir_all(src.join("vodka/linux")).unwrap();
+        fs::write(src.join("vodka/linux/run.sh"), "#!/bin/sh\n").unwrap();
+        fs::write(src.join("vodka/vodka.exe"), "MZ").unwrap();
+        let archive = base.join("vodka-linux-x86_64.tar.gz");
+        let made = std::process::Command::new("tar")
+            .args(["-czf", archive.to_str().unwrap(), "-C", src.to_str().unwrap(), "vodka"])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !made {
+            let _ = fs::remove_dir_all(&base);
+            return;
+        }
+        let dest = base.join("install");
+        let layout = install_package(&archive, &dest).unwrap();
+        assert_eq!(layout, Layout::Script { script: "linux/run.sh".into() });
+        assert!(dest.join("linux/run.sh").is_file());
+        assert!(!dest.join("vodka-linux-x86_64.tar").exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn source_builds_are_source_until_an_artifact_exists() {
+        let base = std::env::temp_dir().join(format!("llauncher-srcbuild-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("scripts")).unwrap();
+        fs::write(base.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
+        fs::write(base.join("scripts/run.sh"), "#!/bin/sh\n").unwrap();
+        assert_eq!(detect_layout(&base), Layout::Source { build: "cargo build --release".into() });
+        fs::create_dir_all(base.join("target/release")).unwrap();
+        fs::write(base.join("target/release/demo.exe"), "MZ").unwrap();
+        assert_eq!(detect_layout(&base), Layout::Exe { exe: "target/release/demo.exe".into() });
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let bin = base.join("target/release/app");
+            fs::write(&bin, b"\x7fELF\x02\x01\x01\x00").unwrap();
+            let mut perm = fs::metadata(&bin).unwrap().permissions();
+            perm.set_mode(0o755);
+            fs::set_permissions(&bin, perm).unwrap();
+            // The Linux binary wins over the cross-built Windows exe on Linux.
+            assert_eq!(detect_layout(&base), Layout::Native { file: "target/release/app".into() });
+        }
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn more_source_build_systems_are_detected() {
+        let base = std::env::temp_dir().join(format!("llauncher-buildsys-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        fs::write(base.join("Makefile"), "all:\n").unwrap();
+        assert_eq!(source_build_marker(&base).as_deref(), Some("make"));
+        fs::remove_file(base.join("Makefile")).unwrap();
+        fs::write(base.join("go.mod"), "module demo\n").unwrap();
+        fs::write(base.join("meson.build"), "project('demo')\n").unwrap();
+        fs::write(base.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
+        assert_eq!(source_build_marker(&base).as_deref(), Some("cargo build --release"));
+        fs::remove_file(base.join("Cargo.toml")).unwrap();
+        assert_eq!(source_build_marker(&base).as_deref(), Some("meson"));
+        fs::remove_file(base.join("meson.build")).unwrap();
+        assert_eq!(source_build_marker(&base).as_deref(), Some("go build"));
+        fs::remove_file(base.join("go.mod")).unwrap();
+        assert_eq!(source_build_marker(&base), None);
+        fs::create_dir_all(base.join("src")).unwrap();
+        fs::write(base.join("src/main.rs"), "fn main() {}\n").unwrap();
+        fs::write(base.join("package.json"), r#"{"scripts":{"build":"tsc"}}"#).unwrap();
+        fs::write(base.join("pnpm-lock.yaml"), "lockfileVersion: 9\n").unwrap();
+        assert_eq!(source_build_marker(&base).as_deref(), Some("pnpm install && pnpm run build"));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn installer_exe_is_unpacked_into_a_runnable_folder() {
+        if !crate::components::has_installer_extractor() {
+            return;
+        }
+        let base = std::env::temp_dir().join(format!("llauncher-installer-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let payload = base.join("payload");
+        fs::create_dir_all(payload.join("bin")).unwrap();
+        fs::write(payload.join("bin/Game.exe"), "MZ").unwrap();
+        let archive = base.join("Game-v1-Setup.exe");
+        let made = std::process::Command::new("7z")
+            .current_dir(&payload)
+            .args(["a", "-t7z", archive.to_str().unwrap(), "bin/Game.exe"])
+            .stdout(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !made {
+            let _ = fs::remove_dir_all(&base);
+            return;
+        }
+        let dest = base.join("install");
+        let layout = install_package(&archive, &dest).unwrap();
+        assert_eq!(layout, Layout::Exe { exe: "bin/Game.exe".into() });
+        assert!(dest.join("bin/Game.exe").is_file());
         let _ = fs::remove_dir_all(&base);
     }
 

@@ -823,12 +823,25 @@ pub fn extract_any(archive: &Path, out: &Path) -> Result<(), String> {
     }
     let a = archive.display().to_string();
     let o = out.display().to_string();
-    let mut tools: Vec<(String, Vec<String>)> = Vec::new();
-    for seven in ["7z", "7za", "7zz", "C:\\Program Files\\7-Zip\\7z.exe", "C:\\Program Files (x86)\\7-Zip\\7z.exe"] {
-        tools.push((seven.to_string(), vec!["x".into(), "-y".into(), format!("-o{o}"), a.clone()]));
+    let tarball = [".tar.gz", ".tgz", ".tar.xz", ".tar.bz2", ".tar"].iter().any(|e| lower.ends_with(e));
+    let mut seven: Vec<(String, Vec<String>)> = Vec::new();
+    for tool in ["7z", "7za", "7zz", "C:\\Program Files\\7-Zip\\7z.exe", "C:\\Program Files (x86)\\7-Zip\\7z.exe"] {
+        seven.push((tool.to_string(), vec!["x".into(), "-y".into(), format!("-o{o}"), a.clone()]));
     }
-    tools.push(("bsdtar".into(), vec!["-xf".into(), a.clone(), "-C".into(), o.clone()]));
-    tools.push(("tar".into(), vec!["-xf".into(), a.clone(), "-C".into(), o.clone()]));
+    let tar: Vec<(String, Vec<String>)> = vec![
+        ("bsdtar".into(), vec!["-xf".into(), a.clone(), "-C".into(), o.clone()]),
+        ("tar".into(), vec!["-xf".into(), a.clone(), "-C".into(), o.clone()]),
+    ];
+    // 7-Zip unpacks a .tar.gz to the inner .tar only; tar tools do both steps.
+    let mut tools = if tarball { tar } else { seven.clone() };
+    if tarball {
+        tools.extend(seven);
+    } else {
+        tools.extend(vec![
+            ("bsdtar".into(), vec!["-xf".into(), a.clone(), "-C".into(), o.clone()]),
+            ("tar".into(), vec!["-xf".into(), a.clone(), "-C".into(), o.clone()]),
+        ]);
+    }
     let mut tried = Vec::new();
     for (tool, args) in tools {
         let exists = Path::new(&tool).is_file() || crate::procs::which(&tool).is_some();
@@ -844,6 +857,19 @@ pub fn extract_any(archive: &Path, out: &Path) -> Result<(), String> {
             cmd.creation_flags(0x0800_0000);
         }
         if cmd.status().map(|s| s.success()).unwrap_or(false) {
+            // 7-Zip on a .tar.gz leaves just the .tar; unpack that second layer.
+            if tarball && tool != "bsdtar" && tool != "tar" {
+                if let Some(inner) = single_tar_in(out) {
+                    let ok = std::process::Command::new(&tool)
+                        .args(["x", "-y", &format!("-o{o}"), &inner.display().to_string()])
+                        .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
+                        .status().map(|s| s.success()).unwrap_or(false);
+                    if !ok {
+                        return Err(format!("could not unpack the tar inside the archive with {tool}"));
+                    }
+                    let _ = fs::remove_file(&inner);
+                }
+            }
             return Ok(());
         }
     }
@@ -851,6 +877,91 @@ pub fn extract_any(archive: &Path, out: &Path) -> Result<(), String> {
         Err("no 7-Zip extractor found: install 7-Zip (Windows) or p7zip / libarchive (Linux)".into())
     } else {
         Err(format!("could not extract the archive (tried {})", tried.join(", ")))
+    }
+}
+
+fn single_tar_in(dir: &Path) -> Option<PathBuf> {
+    let mut entries = fs::read_dir(dir).ok()?.flatten();
+    let first = entries.next()?;
+    if entries.next().is_some() {
+        return None;
+    }
+    let path = first.path();
+    (path.is_file() && path.extension().is_some_and(|e| e == "tar")).then_some(path)
+}
+
+fn seven_zip_program() -> Option<String> {
+    for tool in ["7z", "7za", "7zz"] {
+        if crate::procs::which(tool).is_some() {
+            return Some(tool.to_string());
+        }
+    }
+    for path in ["C:\\Program Files\\7-Zip\\7z.exe", "C:\\Program Files (x86)\\7-Zip\\7z.exe"] {
+        if Path::new(path).is_file() {
+            return Some(path.to_string());
+        }
+    }
+    None
+}
+
+pub fn has_7zip() -> bool {
+    seven_zip_program().is_some()
+}
+
+/// Unpackers that can turn a Windows installer (NSIS, MSI, Inno, CAB) into
+/// its program files without running it. 7-Zip covers most; innoextract and
+/// msitools cover Inno Setup and MSI installers 7-Zip sometimes refuses.
+pub fn installer_tool_names() -> Vec<String> {
+    let mut tools = Vec::new();
+    if let Some(seven) = seven_zip_program() {
+        tools.push(seven);
+    }
+    for tool in ["bsdtar", "innoextract", "msiextract", "cabextract"] {
+        if crate::procs::which(tool).is_some() {
+            tools.push(tool.to_string());
+        }
+    }
+    tools
+}
+
+pub fn has_installer_extractor() -> bool {
+    !installer_tool_names().is_empty()
+}
+
+pub fn run_installer_tool(tool: &str, archive: &Path, out: &Path) -> Result<(), String> {
+    let base = Path::new(tool)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let mut cmd = std::process::Command::new(tool);
+    if base.starts_with("7z") {
+        cmd.args(["x", "-y", &format!("-o{}", out.display()), &archive.display().to_string()]);
+    } else if base == "bsdtar" {
+        cmd.args(["-xf", &archive.display().to_string(), "-C", &out.display().to_string()]);
+    } else if base.starts_with("innoextract") {
+        cmd.args(["-e", "-d", &out.display().to_string(), &archive.display().to_string()]);
+    } else if base.starts_with("msiextract") {
+        cmd.args(["-C", &out.display().to_string(), &archive.display().to_string()]);
+    } else if base.starts_with("cabextract") {
+        cmd.args(["-q", "-d", &out.display().to_string(), &archive.display().to_string()]);
+    } else {
+        return Err(format!("unknown installer tool {tool}"));
+    }
+    cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    match cmd.output() {
+        Ok(o) if o.status.success() => Ok(()),
+        Ok(o) => Err(format!(
+            "{} exited with {:?}: {}",
+            base,
+            o.status.code(),
+            String::from_utf8_lossy(&o.stderr).trim().chars().take(180).collect::<String>()
+        )),
+        Err(e) => Err(format!("could not start {base}: {e}")),
     }
 }
 

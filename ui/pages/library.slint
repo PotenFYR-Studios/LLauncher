@@ -293,7 +293,8 @@ component LabTable inherits VerticalLayout {
     property <length> c-fps: 56px;
     property <length> c-num: 56px;
     property <length> c-score: 104px;
-    property <length> c-act: 132px;
+    property <length> c-support: 190px;
+    property <length> c-act: 220px;
     spacing: 2px;
 
     Rectangle {
@@ -314,7 +315,8 @@ component LabTable inherits VerticalLayout {
             Text { text: "REPORTS"; width: root.c-num; font-size: 11px; font-weight: 700; color: Theme.faint; horizontal-alignment: right; }
             Text { text: "CRASH/H"; width: root.c-num; font-size: 11px; font-weight: 700; color: Theme.faint; horizontal-alignment: right; }
             Text { text: "SCORE"; width: root.c-score; font-size: 11px; font-weight: 700; color: Theme.faint; }
-            Text { text: "SOURCES"; width: root.c-act; font-size: 11px; font-weight: 700; color: Theme.faint; }
+            Text { text: "SUPPORT"; width: root.c-support; font-size: 11px; font-weight: 700; color: Theme.faint; }
+            Text { text: "ACTIONS"; width: root.c-act; font-size: 11px; font-weight: 700; color: Theme.faint; }
         }
     }
     for l[i] in Ui.lab: Rectangle {
@@ -350,6 +352,13 @@ component LabTable inherits VerticalLayout {
                 spacing: 8px;
                 Meter { width: 52px; value: l.score; tone: l.score-tone; }
                 Text { text: l.score-text; horizontal-stretch: 1; font-size: 12px; font-weight: 700; color: Theme.tone(l.score-tone); horizontal-alignment: right; vertical-alignment: center; }
+            }
+            VerticalLayout {
+                width: root.c-support;
+                alignment: center;
+                spacing: 2px;
+                if l.platforms.length > 0: HorizontalLayout { ChipRow { chips: l.platforms; } }
+                if l.vendors.length > 0: HorizontalLayout { ChipRow { chips: l.vendors; } }
             }
             HorizontalLayout {
                 width: root.c-act;
@@ -500,10 +509,10 @@ component PortWatch inherits VerticalLayout {
     subtitle: Ui.lab-head;
     icon: Icon.flask;
     inner-spacing: 10px;
-    if Ui.lab.length == 0: Muted { text: "No Lab builds yet. Update the tracker above to fetch them."; }
+    if Ui.lab.length == 0: Muted { text: "No Lab builds match this filter (or none were fetched yet)."; }
     if Ui.lab.length > 0: LabTable { }
     if Ui.lab.length > 0: Muted {
-        text: "“Add to sources” adds that row's repository to Library › Sources, where every release package is listed so you can choose one (Windows packages run through Proton on Linux), or set a custom start command and environment under the build's Launch settings.";
+        text: "SUPPORT lists the platforms and GPUs each build was tested on. Install picks the newest release package for this PC, or clones and builds from source when there is no package. Source clones and builds the repository, then activates it. Add only adds it to your sources so every release asset is listed.";
         font-size: 12px;
     }
     }

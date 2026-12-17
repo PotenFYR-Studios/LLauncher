@@ -368,6 +368,58 @@ pub struct LabBuild {
     pub burst: bool,
 }
 
+fn platform_rank(value: &str) -> u8 {
+    match value {
+        "windows" => 0,
+        "linux" => 1,
+        "macos" | "mac" => 2,
+        _ => 3,
+    }
+}
+
+fn vendor_rank(value: &str) -> u8 {
+    match value {
+        "nvidia" => 0,
+        "amd" => 1,
+        "intel" => 2,
+        _ => 3,
+    }
+}
+
+fn order_support(mut values: Vec<String>, rank: fn(&str) -> u8) -> Vec<String> {
+    values.sort_by_key(|v| (rank(&v.to_lowercase()), v.to_lowercase()));
+    values.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    values
+}
+
+impl PwEffort {
+    /// Platforms and GPU vendors this project supports: the tracker's declared
+    /// GPUs plus what the community actually ran it on in the Lab.
+    pub fn support(&self, lab: Option<&LabBuild>) -> (Vec<String>, Vec<String>) {
+        let platforms = lab.map(LabBuild::platforms).unwrap_or_default();
+        let mut vendors = self.gpu.clone().unwrap_or_default();
+        if let Some(lab) = lab {
+            vendors.extend(lab.vendors());
+        }
+        (platforms, order_support(vendors, vendor_rank))
+    }
+}
+
+impl LabBuild {
+    pub fn platforms(&self) -> Vec<String> {
+        order_support(self.by_os.keys().cloned().collect(), platform_rank)
+    }
+
+    pub fn vendors(&self) -> Vec<String> {
+        order_support(self.by_vendor.keys().cloned().collect(), vendor_rank)
+    }
+
+    /// Platforms and vendors this build has tested on.
+    pub fn support(&self) -> (Vec<String>, Vec<String>) {
+        (self.platforms(), self.vendors())
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Community {
@@ -379,22 +431,44 @@ pub struct Community {
 }
 
 impl Community {
-    /// Top builds by the Lab's own score, ignoring entries with no score yet.
+    fn status_rank(status: &str) -> u8 {
+        match status.to_ascii_lowercase().as_str() {
+            "testing" => 0,
+            "held" => 1,
+            "retired" => 2,
+            _ => 3,
+        }
+    }
+
+    /// Every Lab build: scored builds by score first, then unscored testing,
+    /// held and retired ones. Showing only scored rows hid most new builds.
     pub fn ranked(&self) -> Vec<LabBuild> {
-        let mut out: Vec<LabBuild> = self
-            .builds
-            .values()
-            .filter(|b| b.lab.as_ref().map(|l| l.score > 0.0).unwrap_or(false))
-            .cloned()
-            .collect();
+        let mut out: Vec<LabBuild> = self.builds.values().cloned().collect();
         out.sort_by(|a, b| {
             let sa = a.lab.as_ref().map(|l| l.score).unwrap_or(0.0);
             let sb = b.lab.as_ref().map(|l| l.score).unwrap_or(0.0);
-            sb.partial_cmp(&sa)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| b.testers.cmp(&a.testers))
+            let a_scored = sa > 0.0;
+            let b_scored = sb > 0.0;
+            b_scored
+                .cmp(&a_scored)
+                .then_with(|| {
+                    if a_scored || b_scored {
+                        sb.partial_cmp(&sa)
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                            .then_with(|| b.testers.cmp(&a.testers))
+                    } else {
+                        Self::status_rank(&a.status)
+                            .cmp(&Self::status_rank(&b.status))
+                            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+                    }
+                })
         });
         out
+    }
+
+    /// Scored builds only, for callers that need a leaderboard.
+    pub fn scored(&self) -> Vec<LabBuild> {
+        self.ranked().into_iter().filter(|b| b.lab.as_ref().map(|l| l.score > 0.0).unwrap_or(false)).collect()
     }
 
     fn best_for(&self, e: &PwEffort) -> Option<LabBuild> {
@@ -738,5 +812,22 @@ mod tests {
     fn manual_score_wins() {
         let effort = PwEffort { manual_score: Some(42.5), ..Default::default() };
         assert_eq!(score_effort(&effort).0, 42.5);
+    }
+
+    #[test]
+    fn support_lists_platforms_and_vendors() {
+        let mut by_os = HashMap::new();
+        by_os.insert("Linux".to_string(), LabVendor::default());
+        by_os.insert("Windows".to_string(), LabVendor::default());
+        let mut by_vendor = HashMap::new();
+        by_vendor.insert("AMD".to_string(), LabVendor::default());
+        by_vendor.insert("NVIDIA".to_string(), LabVendor::default());
+        let lab = LabBuild { by_os, by_vendor, ..Default::default() };
+        assert_eq!(lab.platforms(), vec!["Windows", "Linux"]);
+        assert_eq!(lab.vendors(), vec!["NVIDIA", "AMD"]);
+        let effort = PwEffort { gpu: Some(vec!["AMD".into(), "Intel".into()]), ..Default::default() };
+        let (platforms, vendors) = effort.support(Some(&lab));
+        assert_eq!(platforms, vec!["Windows", "Linux"]);
+        assert_eq!(vendors, vec!["NVIDIA", "AMD", "Intel"]);
     }
 }

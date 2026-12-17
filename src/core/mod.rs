@@ -5,6 +5,7 @@ pub mod buildcfg;
 pub mod builds;
 pub mod cleanup;
 pub mod components;
+pub mod cross;
 pub mod desktop;
 pub mod disk;
 pub mod envcfg;

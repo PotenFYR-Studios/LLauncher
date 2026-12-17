@@ -63,10 +63,12 @@ impl App {
                 && let Some(i) = self.st.library.installs.iter_mut().find(|i| i.id == old) {
                     i.profile = Some(current);
                 }
+            self.st.library.active = Some(install.id.clone());
             if let Some(p) = install.profile.clone() {
                 self.st.prefs.overrides = p;
-                self.st.save_prefs();
             }
+            self.st.save_library();
+            self.st.save_prefs();
         }
         self.st.library.active = Some(install.id.clone());
         self.st.save_library();
@@ -1612,7 +1614,19 @@ impl App {
     pub fn best_asset<'a>(&self, release: &'a builds::Release, installed: Option<&str>) -> Option<&'a builds::Asset> {
         let os = Os::detect();
         let vendor = self.hw.vendor().to_string();
-        let candidates: Vec<&builds::Asset> = release.assets.iter().filter(|a| a.is_package()).collect();
+        let candidates: Vec<&builds::Asset> = release
+            .assets
+            .iter()
+            .filter(|a| a.is_package() && !(os == Os::Windows && a.os() == builds::BuildOs::Linux))
+            .collect();
+        if candidates.is_empty() {
+            // Installer-only releases (NSIS/MSI/Inno Setup): the unpackers
+            // turn them into the program files without running them.
+            if crate::core::components::has_installer_extractor() {
+                return release.assets.iter().filter(|a| a.kind() == Kind::Installer).max_by_key(|a| a.fit(os, &vendor));
+            }
+            return None;
+        }
         let top_fit = candidates.iter().map(|a| a.fit(os, &vendor)).max()?;
         let top: Vec<&builds::Asset> = candidates.iter().copied().filter(|a| a.fit(os, &vendor) == top_fit).collect();
         let full_installed = self.facts.build.as_ref().map(|b| b.kind.eq_ignore_ascii_case("FULL")).unwrap_or(false);
@@ -1752,7 +1766,8 @@ impl App {
             .filter(|e| {
                 gpu == "all"
                     || gpu == "any"
-                    || e.effort.gpu.as_ref().map(|g| g.iter().any(|v| v.eq_ignore_ascii_case(&gpu))).unwrap_or(false)
+                    || e.effort.gpu.as_ref().is_some_and(|g| g.iter().any(|v| v.eq_ignore_ascii_case(&gpu)))
+                    || e.lab.as_ref().is_some_and(|l| l.by_vendor.keys().any(|v| v.eq_ignore_ascii_case(&gpu)))
             })
             .filter(|e| tier == "all" || e.effort.tier.eq_ignore_ascii_case(&tier))
             .cloned()
@@ -1783,9 +1798,10 @@ impl App {
         }
         if let Some(existing) = self.st.library.sources.iter().find(|s| s.repo.eq_ignore_ascii_case(repo)) {
             let id = existing.id.clone();
+            self.fallback_used.remove(&id);
             self.selected_source = Some(id.clone());
             if clone {
-                self.clone_source(&id);
+                self.clone_and_build_source(&id, true);
             } else {
                 self.toast_tone(format!("{name} is already one of your sources."), 2);
             }
@@ -1798,15 +1814,55 @@ impl App {
                         source.branch = branch;
                     }
                 self.st.save_library();
+                self.fallback_used.remove(&id);
                 self.selected_source = Some(id.clone());
                 if clone {
-                    self.clone_source(&id);
+                    self.clone_and_build_source(&id, true);
                 } else {
                     self.toast(format!("{name} added to your sources (Library → Builds)."));
                 }
             }
             Err(err) => self.toast(err),
         }
+    }
+
+    /// Clone a source and build it once the clone lands, activating it if the
+    /// build leaves something runnable. If it is already cloned, build or
+    /// activate that checkout right away.
+    pub fn clone_and_build_source(&mut self, source_id: &str, activate: bool) {
+        if !library::git_available() {
+            self.report_error(
+                "git is not installed",
+                format!("Install git first: {}", crate::core::toolkit::tool_hint("git")),
+            );
+            return;
+        }
+        let id = format!("{source_id}-git");
+        if !self.source_releases.contains_key(source_id) && !self.source_rx.iter().any(|(s, _)| s == source_id) {
+            self.fetch_source(source_id);
+        }
+        if let Some(existing) = self.install_by_id(&id).filter(|i| i.path.exists()) {
+            if existing.layout.runnable() {
+                if activate {
+                    self.activate_install(&id);
+                } else {
+                    self.toast(format!("{} is already cloned and ready.", existing.name));
+                }
+            } else if build_method(&existing).is_some() {
+                if activate {
+                    self.activate_next = Some(id.clone());
+                }
+                self.build_install(&id);
+            } else {
+                self.toast_tone(format!("{} is cloned but has no recognised build script.", existing.name), 2);
+            }
+            return;
+        }
+        self.pending_builds.insert(id.clone());
+        if activate {
+            self.activate_next = Some(id);
+        }
+        self.clone_source(source_id);
     }
 
     pub fn add_portwatch_project(&mut self, project: &str, clone: bool) {
@@ -1821,7 +1877,12 @@ impl App {
     pub fn install_portwatch_project(&mut self, project: &str) {
         let Some(entry) = self.portwatch.entries.iter().find(|e| e.effort.name == project).cloned() else { return };
         let e = &entry.effort;
-        let repo = e.repo.clone().unwrap_or_default();
+        self.install_project_source(e.repo.clone().unwrap_or_default(), &e.name, e.summary.as_deref().unwrap_or(""), e.branch.clone());
+    }
+
+    /// Install the newest release package of a repository, or clone it to
+    /// build from source when it publishes no package for this PC.
+    pub fn install_project_source(&mut self, repo: String, name: &str, summary: &str, branch: Option<String>) {
         if repo.trim().is_empty() {
             self.toast_tone("This project has no public repository.", 2);
             return;
@@ -1832,9 +1893,9 @@ impl App {
         }
         let id = match self.st.library.sources.iter().find(|s| s.repo.eq_ignore_ascii_case(&repo)) {
             Some(s) => s.id.clone(),
-            None => match self.st.library.add_source(&repo, &e.name, Origin::PortWatch, e.summary.as_deref().unwrap_or("")) {
+            None => match self.st.library.add_source(&repo, name, Origin::PortWatch, summary) {
                 Ok(id) => {
-                    if let Some(branch) = e.branch.clone()
+                    if let Some(branch) = branch
                         && let Some(source) = self.st.library.sources.iter_mut().find(|s| s.id == id) {
                             source.branch = branch;
                         }
@@ -1848,10 +1909,22 @@ impl App {
             },
         };
         self.selected_source = Some(id.clone());
+        self.fallback_used.remove(&id);
         self.pending_installs.insert(id.clone());
         self.source_releases.remove(&id);
         self.fetch_source(&id);
-        self.toast_tone(format!("Looking for {}'s newest release…", e.name), 5);
+        self.toast_tone(format!("Looking for {name}'s newest release…"), 5);
+    }
+
+    /// Install and clone actions for a PortWatch Lab row, passed as `repo|name`.
+    pub fn install_portwatch_repo(&mut self, arg: &str) {
+        let (repo, name) = arg.split_once('|').unwrap_or((arg, arg));
+        self.install_project_source(repo.to_string(), name, "", None);
+    }
+
+    pub fn source_portwatch_repo(&mut self, arg: &str, clone: bool) {
+        let (repo, name) = arg.split_once('|').unwrap_or((arg, arg));
+        self.add_repo_source(repo, name, "", None, clone);
     }
 
     /// Install the newest release of a source that has a package for this PC.
@@ -1865,7 +1938,15 @@ impl App {
         let releases = match self.source_releases.get(source_id) {
             Some(Ok(r)) => r.clone(),
             Some(Err(err)) => {
-                self.report_error(format!("Could not read {}'s releases", source.name), err.clone());
+                if library::git_available() {
+                    self.toast_tone(
+                        format!("Could not read {}'s releases ({err}); cloning the source to build it instead.", source.name),
+                        2,
+                    );
+                    self.clone_and_build_source(source_id, activate);
+                } else {
+                    self.report_error(format!("Could not read {}'s releases", source.name), err.clone());
+                }
                 return;
             }
             None => return,
@@ -1891,10 +1972,14 @@ impl App {
                 }
                 self.install_release_to_library(source_id, &tag, &asset);
             }
-            None if library::git_available() => {
+            None if library::git_available() && !self.fallback_used.contains(source_id) => {
                 self.toast_tone(format!("{} has no downloadable package for this PC; cloning the source to build it.", source.name), 2);
-                self.clone_source(source_id);
+                self.clone_and_build_source(source_id, activate);
             }
+            None if self.fallback_used.contains(source_id) => self.report_error(
+                format!("{} has no runnable package", source.name),
+                "Its releases have no package for this PC and the source build did not produce a runnable program. Check the Toolkit → Source build prerequisites, or install the build on a supported platform.",
+            ),
             None => self.report_error(
                 format!("{} has no package for this PC", source.name),
                 "None of its releases has a package for this system, and git is not installed to build it from source.",
@@ -2105,7 +2190,10 @@ impl App {
 
     pub fn clone_source(&mut self, source_id: &str) {
         if !library::git_available() {
-            self.report_error("git is not installed", "Install git first (Arch: pacman -S git; Windows: winget install Git.Git).");
+            self.report_error(
+                "git is not installed",
+                format!("Install git first: {}", crate::core::toolkit::tool_hint("git")),
+            );
             return;
         }
         let Some(source) = self.st.library.source(source_id).cloned() else { return };
@@ -2170,14 +2258,172 @@ impl App {
         self.spawn_task(task, Some(AfterTask::RefreshInstall(id.to_string())));
     }
 
+    /// When a source build cannot produce a runnable program on this PC,
+    /// install the project's newest usable release package/installer instead.
+    /// One automatic fallback per user action; true when a fallback started.
+    pub fn try_release_fallback(&mut self, install: &Install, why: &str) -> bool {
+        let source_id = install.source.clone();
+        if source_id.trim().is_empty() || self.fallback_used.contains(&source_id) {
+            return false;
+        }
+        let cached = self.source_releases.get(&source_id).is_some_and(|r| match r {
+            Ok(rels) => rels.iter().any(|rel| {
+                !rel.draft && self.source_channel_ok(&source_id, rel) && self.best_asset(rel, None).is_some()
+            }),
+            Err(_) => false,
+        });
+        if cached {
+            self.fallback_used.insert(source_id.clone());
+            self.toast_tone(format!("{why} Installing its release package instead."), 2);
+            self.install_latest(&source_id);
+            return true;
+        }
+        if self.source_rx.iter().any(|(s, _)| s == &source_id) {
+            self.fallback_used.insert(source_id.clone());
+            self.pending_installs.insert(source_id);
+            self.toast_tone(format!("{why} Looking for a release package to install instead."), 2);
+            return true;
+        }
+        false
+    }
+
+    /// Download/install the portable Windows cross-build tools and then build
+    /// the install for Windows. Triggered by the user's confirmation.
+    pub fn provision_cross_and_build(&mut self, id: &str) {
+        let Some(install) = self.install_by_id(id) else { return };
+        let Some(how) = crate::core::cross::cross_how(&install) else { return };
+        let tools = crate::core::cross::tools_dir(&self.st);
+        if crate::core::cross::ready(&tools, &how) || !crate::core::cross::needs_download(&how) {
+            self.build_install_cross(id);
+            return;
+        }
+        let tools2 = tools.clone();
+        let how2 = how.clone();
+        let task = Task::spawn_cancellable(format!("Windows cross-build tools"), move |tx, cancel| {
+            let result = crate::core::cross::provision(&tools2, &how2, &tx, &cancel);
+            let _ = tx.send(TaskMsg::Done(result.map(|_| "Windows cross-build tools ready.".to_string())));
+        });
+        self.spawn_task(task, Some(AfterTask::CrossTools(id.to_string())));
+    }
+
+    /// Start the first (MinGW) Windows-target build on Linux. Tool downloads
+    /// happen automatically inside a cancellable task.
+    pub fn start_cross_build(&mut self, id: &str) {
+        let Some(install) = self.install_by_id(id) else { return };
+        let Some(how) = crate::core::cross::cross_how(&install) else { return };
+        let missing = crate::core::cross::host_missing(&how);
+        if !missing.is_empty() {
+            if self.activate_next.as_deref() == Some(id) {
+                self.activate_next = None;
+            }
+            self.report_error(
+                "Cross-build tools missing",
+                format!(
+                    "Building {} for Windows on Linux needs:\n\n{}",
+                    install.name,
+                    missing.iter().map(|(t, h)| format!("{t} → {h}")).collect::<Vec<_>>().join("\n")
+                ),
+            );
+            return;
+        }
+        let tools = crate::core::cross::tools_dir(&self.st);
+        if crate::core::cross::ready(&tools, &how) || !crate::core::cross::needs_download(&how) {
+            self.build_install_cross(id);
+            return;
+        }
+        self.provision_cross_and_build(id);
+    }
+
+    /// Second stage: MSVC ABI via cargo-xwin / clang-cl + Windows SDK.
+    pub fn start_msvc_cross_build(&mut self, id: &str) {
+        let Some(install) = self.install_by_id(id) else { return };
+        let Some(how) = crate::core::cross::cross_how(&install) else { return };
+        if !crate::core::cross::supports_msvc(&how) {
+            return;
+        }
+        let tools = crate::core::cross::tools_dir(&self.st);
+        if crate::core::cross::msvc_ready(&tools, &how) {
+            self.build_install_msvc_cross(id);
+            return;
+        }
+        let tools2 = tools.clone();
+        let how2 = how.clone();
+        let task = Task::spawn_cancellable(format!("MSVC cross-build tools"), move |tx, cancel| {
+            let result = crate::core::cross::provision_msvc(&tools2, &how2, &tx, &cancel);
+            let _ = tx.send(TaskMsg::Done(result.map(|_| "MSVC cross-build tools ready.".to_string())));
+        });
+        self.spawn_task(task, Some(AfterTask::XwinTools(id.to_string())));
+    }
+
+    pub fn build_install_msvc_cross(&mut self, id: &str) {
+        let Some(install) = self.install_by_id(id) else { return };
+        let Some(how) = crate::core::cross::cross_how(&install) else { return };
+        let tools = crate::core::cross::tools_dir(&self.st);
+        let name = install.name.clone();
+        let task = Task::spawn_cancellable(format!("MSVC cross-build {name}"), move |tx, cancel| {
+            let result = match crate::core::cross::msvc_cross_command(&tools, &install, &how) {
+                Ok(cmd) => library::run_command(cmd, &tx, &cancel),
+                Err(e) => Err(e),
+            };
+            let _ = tx.send(TaskMsg::Done(result.map(|_| "MSVC cross-build finished.".to_string())));
+        });
+        self.spawn_task(task, Some(AfterTask::BuildFinished(id.to_string())));
+    }
+
+    pub fn build_install_cross(&mut self, id: &str) {
+        let Some(install) = self.install_by_id(id) else { return };
+        let Some(how) = crate::core::cross::cross_how(&install) else { return };
+        let tools = crate::core::cross::tools_dir(&self.st);
+        let name = install.name.clone();
+        let task = Task::spawn_cancellable(format!("Cross-build {name}"), move |tx, cancel| {
+            let result = match crate::core::cross::cross_command(&tools, &install, &how) {
+                Ok(cmd) => library::run_command(cmd, &tx, &cancel),
+                Err(e) => Err(e),
+            };
+            let _ = tx.send(TaskMsg::Done(result.map(|_| "Cross-build finished.".to_string())));
+        });
+        self.spawn_task(task, Some(AfterTask::BuildFinished(id.to_string())));
+    }
+
     pub fn build_install(&mut self, id: &str) {
         let Some(install) = self.install_by_id(id) else { return };
         let Some(how) = build_method(&install) else { return };
+        self.cross_tried.remove(id);
+        self.cross_msvc_tried.remove(id);
+        let missing: Vec<_> = crate::core::toolkit::build_prereqs(&install).into_iter().filter(|p| !p.1).collect();
+        if !missing.is_empty() {
+            if self.st.os == Os::Linux
+                && crate::core::cross::cross_how(&install).is_some()
+                && crate::core::cross::windows_only(&install.path)
+                && crate::core::cross::host_missing(&how).is_empty()
+            {
+                self.cross_tried.insert(id.to_string());
+                self.start_cross_build(id);
+                return;
+            }
+            if self.activate_next.as_deref() == Some(id) {
+                self.activate_next = None;
+            }
+            let names = missing.iter().map(|p| p.0.as_str()).collect::<Vec<_>>().join(", ");
+            let why = format!("{} cannot be built because {} is missing on this PC.", install.name, names);
+            if self.try_release_fallback(&install, &why) {
+                return;
+            }
+            self.report_error(
+                format!("Build tools missing for {}", install.name),
+                format!(
+                    "The build needs {}.\n\n{}",
+                    names,
+                    missing.iter().map(|p| format!("{} → {}", p.0, p.2)).collect::<Vec<_>>().join("\n")
+                ),
+            );
+            return;
+        }
         let task = Task::spawn_cancellable(format!("Build {}", install.name), move |tx, cancel| {
             let result = library::run_build(&install.path, &how, &tx, &cancel);
             let _ = tx.send(TaskMsg::Done(result.map(|_| "Build finished.".to_string())));
         });
-        self.spawn_task(task, Some(AfterTask::RefreshInstall(id.to_string())));
+        self.spawn_task(task, Some(AfterTask::BuildFinished(id.to_string())));
     }
 
     pub fn remove_install(&mut self, id: &str, delete_files: bool) {
@@ -2987,19 +3233,8 @@ pub fn build_method(install: &Install) -> Option<String> {
     if !matches!(install.kind, InstallKind::Clone { .. }) {
         return None;
     }
-    for (file, how) in [
-        ("build.sh", "build.sh"),
-        ("install.sh", "install.sh"),
-        ("build.ps1", "build.ps1"),
-        ("Cargo.toml", "cargo build --release"),
-        ("CMakeLists.txt", "cmake"),
-    ] {
-        if install.path.join(file).is_file() {
-            if cfg!(windows) && how.ends_with(".sh") {
-                continue;
-            }
-            return Some(how.into());
-        }
+    if let Some(how) = library::source_build_marker(&install.path) {
+        return Some(how);
     }
     None
 }

@@ -175,7 +175,7 @@ impl Default for Prefs {
             overrides: Default::default(),
             write_config: false,
             auto_components: true,
-            per_build_profiles: false,
+            per_build_profiles: true,
             auto_clean_days: 0,
             last_auto_clean: 0,
             min_free_gb: 10,
@@ -278,12 +278,38 @@ impl State {
             state.linux_env = fallback.join("config").join("linux.env");
             state.accounts_root = fallback.join("accounts");
         }
+        // With per-build profiles on, the active build's own profile wins over
+        // the global copy left in launcher.json.
+        if state.prefs.per_build_profiles
+            && let Some(profile) = state.library.active_install().and_then(|i| i.profile.clone()) {
+                state.prefs.overrides = profile;
+            }
+        // Forget history of builds that were deleted; a stale id shows up as
+        // "last played" for something that is no longer installed.
+        let before = state.prefs.last_played.len();
+        state.prefs.last_played.retain(|id, _| state.library.installs.iter().any(|i| &i.id == id));
+        if state.prefs.last_played.len() != before {
+            state.save_prefs();
+        }
         state
     }
 
-    pub fn save_prefs(&self) {
+    pub fn save_prefs(&mut self) {
         if let Ok(text) = serde_json::to_string_pretty(&self.prefs) {
             let _ = util::write_text(&self.prefs_path, &text);
+        }
+        // Keep the active build's own copy of the launcher profile in step
+        // with what was just saved (all profile edits go through here).
+        if self.prefs.per_build_profiles
+            && let Some(id) = self.library.active.clone()
+        {
+            let overrides = self.prefs.overrides.clone();
+            if let Some(install) = self.library.installs.iter_mut().find(|i| i.id == id)
+                && install.profile.as_ref() != Some(&overrides)
+            {
+                install.profile = Some(overrides);
+                let _ = self.library.save(&self.library_path);
+            }
         }
     }
 
@@ -321,10 +347,12 @@ impl State {
         parent.join("Larp-Portable")
     }
 
-    /// Game data for the active build: the common folder, or the build's own
-    /// one when it uses separate storage.
+    /// Game data for the active build: its own generic folder for a
+    /// non-Larp build, otherwise the common folder or the build's own one
+    /// when it uses separate storage.
     pub fn data_dir(&self) -> PathBuf {
         match self.library.active_install() {
+            Some(i) if i.layout != crate::library::Layout::Larp => self.generic_data_dir(i),
             Some(i) => self.build_data_dir(i),
             None => self.base_data_dir(),
         }
@@ -342,6 +370,23 @@ impl State {
         match install.isolation {
             crate::library::Isolation::Separate => self.base_data_dir().join("builds").join(&install.id),
             _ => self.base_data_dir(),
+        }
+    }
+
+    /// Data root for a build that does not use the Larp layout: its own folder
+    /// under the shared data root, so its saves/settings never mix with the
+    /// Larp layer's files there.
+    pub fn generic_data_dir(&self, install: &crate::library::Install) -> PathBuf {
+        self.base_data_dir().join("builds").join(&install.id)
+    }
+
+    /// Wine prefix for a build that does not use the Larp layout. It is kept
+    /// outside its data root and caches: wrappers such as VODKA refuse
+    /// overlapping data, prefix and cache folders.
+    pub fn generic_prefix_dir(&self, install: &crate::library::Install) -> PathBuf {
+        match install.isolation {
+            crate::library::Isolation::Separate => self.base_data_dir().join("prefixes").join(&install.id),
+            _ => self.base_data_dir().join("pfx"),
         }
     }
 
@@ -519,6 +564,11 @@ impl State {
     pub fn settings_ini(&self) -> Option<PathBuf> {
         let data = self.data_dir();
         let mut roots = vec![data.join("data"), data.clone(), self.root.join("data")];
+        if let Some(install) = self.library.active_install() {
+            let own = self.generic_data_dir(install);
+            roots.push(own.join("data"));
+            roots.push(own);
+        }
         if let Some(game) = self.game_exe()
             && let Some(dir) = game.parent() {
                 roots.push(dir.join("data"));

@@ -37,22 +37,37 @@ impl Caps {
 }
 
 fn scan_ascii_keys(data: &[u8], prefixes: &[&str], out: &mut BTreeSet<String>) {
-    let mut i = 0;
-    while i < data.len() {
-        let c = data[i];
-        if c.is_ascii_uppercase() && (i == 0 || !(data[i - 1].is_ascii_alphanumeric() || data[i - 1] == b'_')) {
-            let start = i;
-            while i < data.len() && (data[i].is_ascii_uppercase() || data[i].is_ascii_digit() || data[i] == b'_') {
-                i += 1;
-            }
-            let word = &data[start..i];
-            if word.len() >= 6 && word.len() <= 48
-                && let Ok(w) = std::str::from_utf8(word)
-                    && prefixes.iter().any(|p| w.starts_with(p)) && !w.ends_with('_') {
+    // Builds sometimes pack constant names end to end ("LARP_CONTROLSLARP_PROMPTS")
+    // in a string table, so search for each prefix anywhere and split a run at
+    // the next vendor-tag prefix.
+    const BOUNDARY: &[&str] = &["LARP_", "VODKA_", "VICTORY_", "VKD3D_", "DXVK_", "RADV_", "MESA_", "STEAM_COMPAT_"];
+    for prefix in prefixes {
+        let p = prefix.as_bytes();
+        if p.is_empty() || data.len() < p.len() {
+            continue;
+        }
+        let first = p[0];
+        let mut i = 0;
+        while i + p.len() <= data.len() {
+            if data[i] == first && &data[i..i + p.len()] == p {
+                let start = i;
+                let mut end = i + p.len();
+                while end < data.len() && (data[end].is_ascii_uppercase() || data[end].is_ascii_digit() || data[end] == b'_') {
+                    if BOUNDARY.iter().any(|b| data[end..].starts_with(b.as_bytes())) {
+                        break;
+                    }
+                    end += 1;
+                }
+                let word = &data[start..end];
+                if word.len() >= 6 && word.len() <= 64
+                    && !word.ends_with(b"_")
+                    && let Ok(w) = std::str::from_utf8(word) {
                         out.insert(w.to_string());
                     }
-        } else {
-            i += 1;
+                i = end.max(i + 1);
+            } else {
+                i += 1;
+            }
         }
     }
 }
@@ -90,7 +105,15 @@ fn keys_of(path: &Path, prefixes: &[&str]) -> BTreeSet<String> {
 pub fn scan(root: &Path, layout: Option<Layout>, name: &str) -> Caps {
     let layout = layout.unwrap_or_else(|| crate::library::detect_layout(root));
     let mut caps = Caps { name: name.to_string(), layout: Some(layout.clone()), ..Default::default() };
-    const PREFIXES: &[&str] = &["LARP_", "VICTORY_", "VKD3D_", "DXVK_", "PROTON_", "RADV_", "MESA_", "WINE"];
+    const PREFIXES: &[&str] = &[
+        "LARP_", "VODKA_", "VICTORY_", "VKD3D_", "DXVK_", "PROTON", "RADV_", "MESA_", "WINE",
+        "STEAM_COMPAT_", "SDL_",
+    ];
+    let scan_exe = |path: &Path, keys: &mut BTreeSet<String>| {
+        if path.is_file() {
+            keys.extend(keys_of(path, PREFIXES));
+        }
+    };
     match &layout {
         Layout::Larp => {
             caps.larp = true;
@@ -110,7 +133,30 @@ pub fn scan(root: &Path, layout: Option<Layout>, name: &str) -> Caps {
         Layout::Script { script } => {
             let script_path = root.join(script);
             let dir = script_path.parent().map(Path::to_path_buf).unwrap_or_else(|| root.to_path_buf());
-            caps.keys.extend(keys_of(&script_path, PREFIXES));
+            // A wrapper script usually shares its environment with siblings
+            // (common.sh, setup.sh) and with the runtime executable it starts.
+            for file in [&script_path] {
+                caps.keys.extend(keys_of(file, PREFIXES));
+            }
+            if let Ok(entries) = fs::read_dir(&dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    let lower = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+                    if path.is_file() && (lower.ends_with(".sh") || lower.ends_with(".env")) {
+                        caps.keys.extend(keys_of(&path, PREFIXES));
+                    }
+                }
+            }
+            for base in [root.to_path_buf(), root.join("bin")] {
+                if let Ok(entries) = fs::read_dir(&base) {
+                    for entry in entries.flatten() {
+                        let path = entry.path();
+                        if path.is_file() && path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
+                            scan_exe(&path, &mut caps.keys);
+                        }
+                    }
+                }
+            }
             caps.schema = Schema::find(&dir).or_else(|| Schema::find(root));
             if let Some(schema) = &caps.schema {
                 for item in &schema.items {
@@ -118,9 +164,19 @@ pub fn scan(root: &Path, layout: Option<Layout>, name: &str) -> Caps {
                 }
             }
         }
-        _ => {}
+        Layout::Exe { exe } => {
+            scan_exe(&root.join(exe), &mut caps.keys);
+            caps.schema = Schema::find(root);
+        }
+        Layout::Native { file } => {
+            scan_exe(&root.join(file), &mut caps.keys);
+            caps.schema = Schema::find(root);
+        }
+        Layout::Source { .. } | Layout::Unknown => {
+            caps.schema = Schema::find(root);
+        }
     }
-    caps.scanned = caps.keys.len() > 8;
+    caps.scanned = caps.keys.len() > 8 || caps.schema.is_some();
     caps
 }
 
@@ -324,6 +380,19 @@ mod tests {
         scan_ascii_keys(b"xx LARP_EVEN_PACING\0LARP_NO_TEARING;FOO_BAR LARP_", &["LARP_"], &mut out);
         assert!(out.contains("LARP_EVEN_PACING") && out.contains("LARP_NO_TEARING"));
         assert!(!out.contains("FOO_BAR"));
+    }
+
+    #[test]
+    fn scans_packed_concatenated_keys() {
+        let mut out = BTreeSet::new();
+        scan_ascii_keys(
+            b"junkLARP_CONTROLSLARP_PROMPTSLARP_GAME_DIRtail",
+            &["LARP_"],
+            &mut out,
+        );
+        assert!(out.contains("LARP_CONTROLS"));
+        assert!(out.contains("LARP_PROMPTS"));
+        assert!(out.contains("LARP_GAME_DIR"));
     }
 
     #[test]

@@ -43,14 +43,36 @@ pub struct Check {
 }
 
 pub fn base_env(state: &State, env: &EnvFile) -> Vec<(String, String)> {
-    let data = state.data_dir();
+    let active = state.library.active_install().cloned();
+    let generic = active.as_ref().is_some_and(|i| i.layout != crate::library::Layout::Larp);
+    let caps = active
+        .as_ref()
+        .filter(|_| generic)
+        .map(|i| crate::buildcfg::scan(&i.path, Some(i.layout.clone()), &i.name));
+    let supported = |key: &str| {
+        if !generic {
+            return true;
+        }
+        caps.as_ref().map(|c| !c.scanned || c.supports(key) || key.starts_with("LARP_LINUX_")).unwrap_or(true)
+    };
+    let data = match &active {
+        Some(i) if generic => state.generic_data_dir(i),
+        _ => state.data_dir(),
+    };
     let cache = state.cache_dir();
+    let prefix = match &active {
+        Some(i) if generic => state.generic_prefix_dir(i),
+        _ => data.join("pfx"),
+    };
+    let uses_overlay = !generic || caps.as_ref().map(|c| !c.scanned || c.supports("LARP_LINUX_CONFIG")).unwrap_or(true);
     let mut out: Vec<(String, String)> = Vec::new();
 
-    out.push(("LARP_LINUX_CONFIG".into(), state.linux_env.display().to_string()));
+    if uses_overlay {
+        out.push(("LARP_LINUX_CONFIG".into(), state.linux_env.display().to_string()));
+    }
     out.push(("LARP_LINUX_DATA".into(), data.display().to_string()));
     out.push(("LARP_LINUX_CACHE".into(), cache.display().to_string()));
-    out.push(("WINEPREFIX".into(), data.join("pfx").display().to_string()));
+    out.push(("WINEPREFIX".into(), prefix.display().to_string()));
     if let Some(game) = state.game_exe() {
         out.push(("LARP_GAME_EXE".into(), game.display().to_string()));
     }
@@ -61,7 +83,10 @@ pub fn base_env(state: &State, env: &EnvFile) -> Vec<(String, String)> {
         };
         if !proton.is_empty() {
             out.push(("PROTONPATH".into(), util::expand_path(&proton).display().to_string()));
-        }
+        } else if generic
+            && let Some(found) = state.proton_path() {
+                out.push(("PROTONPATH".into(), found.display().to_string()));
+            }
     }
     for (key, value) in env.environment() {
         // The variables above are resolved by the launcher itself; a stale value
@@ -76,18 +101,30 @@ pub fn base_env(state: &State, env: &EnvFile) -> Vec<(String, String)> {
         ) {
             continue;
         }
+        if !supported(&key) {
+            continue;
+        }
         out.push((key, value));
     }
-    // The launcher profile has the last word.
-    for (key, value) in &state.prefs.overrides {
+    // The launcher profile has the last word, but only variables the active
+    // build actually reads are passed to it.
+    let overrides: Vec<(String, String)> = state
+        .prefs
+        .overrides
+        .iter()
+        .filter(|(k, _)| supported(k))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    for (key, value) in &overrides {
         out.retain(|(k, _)| k != key);
         out.push((key.clone(), value.clone()));
     }
     // run.sh sources LARP_LINUX_CONFIG after this environment is set, which
     // would put the file's own values back. Point it at an overlay instead:
     // the user's file followed by the profile. The user's file is not changed.
-    if state.os == Os::Linux && !state.prefs.overrides.is_empty() {
-        match crate::profile::write_overlay(env, &state.prefs.overrides) {
+    if uses_overlay && state.os == Os::Linux && !overrides.is_empty() {
+        let effective: std::collections::BTreeMap<String, String> = overrides.into_iter().collect();
+        match crate::profile::write_overlay(env, &effective) {
             Ok(path) => {
                 if let Some(slot) = out.iter_mut().find(|(k, _)| k == "LARP_LINUX_CONFIG") {
                     slot.1 = path.display().to_string();
@@ -437,15 +474,41 @@ pub fn plan_generic(
     use crate::library::Layout;
     let game = state.game_exe();
     let mut envs = base_env(state, env);
-    set_default_env(&mut envs, "LARP_DATA_DIR", state.data_dir().join("data").display().to_string());
-    set_default_env(&mut envs, "LARP_CACHE_DIR", state.cache_dir().display().to_string());
+    let caps = crate::buildcfg::scan(&install.path, Some(install.layout.clone()), &install.name);
+    let data_root = if install.layout == Layout::Larp {
+        state.data_dir()
+    } else {
+        state.generic_data_dir(install)
+    };
+    let cache_root = state.build_cache_dir(install);
+    set_default_env(&mut envs, "LARP_DATA_DIR", data_root.join("data").display().to_string());
+    set_default_env(&mut envs, "LARP_CACHE_DIR", cache_root.display().to_string());
     if let Some(game) = &game {
-        for key in ["GAME_EXE", "VICTORY_GAME_EXE", "GTA_EXE"] {
-            envs.push((key.into(), game.display().to_string()));
+        // Populate every game-path variable the build's scripts/binaries read,
+        // not just the Larp names: forks name them VICTORY_GAME_EXE, GTA_EXE…
+        let mut exe_keys: Vec<String> = ["GAME_EXE", "VICTORY_GAME_EXE", "GTA_EXE"].iter().map(|s| s.to_string()).collect();
+        let mut dir_keys: Vec<String> = ["GAME_DIR", "LARP_GAME_DIR", "VICTORY_GAME_DIR"].iter().map(|s| s.to_string()).collect();
+        for key in &caps.keys {
+            if key == "GAME_EXE" || key == "GTA_EXE" || key.ends_with("_GAME_EXE") {
+                if !exe_keys.contains(key) {
+                    exe_keys.push(key.clone());
+                }
+            } else if key == "GAME_DIR" || key.ends_with("_GAME_DIR") {
+                if !dir_keys.contains(key) {
+                    dir_keys.push(key.clone());
+                }
+            }
+        }
+        for key in exe_keys {
+            if !envs.iter().any(|(k, _)| *k == key) {
+                envs.push((key, game.display().to_string()));
+            }
         }
         if let Some(dir) = game.parent() {
-            for key in ["GAME_DIR", "LARP_GAME_DIR", "VICTORY_GAME_DIR"] {
-                envs.push((key.into(), dir.display().to_string()));
+            for key in dir_keys {
+                if !envs.iter().any(|(k, _)| *k == key) {
+                    envs.push((key, dir.display().to_string()));
+                }
             }
         }
     }
@@ -500,6 +563,20 @@ pub fn plan_generic(
                 && state.prefs.pass_game_arg {
                     args.push(g.clone());
                 }
+            // Wrapper scripts that take runtime options after a `--` separator
+            // (LarpCity/VODKA-style run.sh) get the console/budget/extra options
+            // the same way the Larp plan does.
+            let script_text = std::fs::read_to_string(&path).unwrap_or_default();
+            let takes_run_options = script_text.contains("--print-env")
+                || script_text.contains("--dry-run")
+                || script_text.contains("--execute");
+            if takes_run_options && lower.ends_with(".sh") {
+                let tail = run_option_args(state);
+                if !tail.is_empty() {
+                    args.push("--".into());
+                    args.extend(tail);
+                }
+            }
             let script_dir = path.parent().map(|p| p.to_path_buf()).unwrap_or(dir);
             Ok(LaunchPlan { program, args, envs, dir: Some(script_dir), summary: format!("{script} of {}", install.name) })
         }
@@ -621,7 +698,28 @@ fn is_path_var(key: &str) -> bool {
             | "GAME_DIR"
             | "LARP_GAME_DIR"
             | "VICTORY_GAME_DIR"
-    )
+    ) || key.ends_with("_GAME_EXE")
+        || key.ends_with("_GAME_DIR")
+}
+
+/// Console, budget and extra arguments chosen in the launcher.
+fn run_option_args(state: &State) -> Vec<String> {
+    let mut args = Vec::new();
+    let console = state.prefs.console.trim();
+    if console == "series-s" || console == "series-x" {
+        args.push("--console".into());
+        args.push(console.to_string());
+    }
+    if !state.prefs.stream_budget.trim().is_empty() {
+        args.push("--stream-budget".into());
+        args.push(state.prefs.stream_budget.trim().to_string());
+    }
+    if !state.prefs.card_budget.trim().is_empty() {
+        args.push("--card-budget".into());
+        args.push(state.prefs.card_budget.trim().to_string());
+    }
+    args.extend(state.prefs.extra_args.split_whitespace().map(str::to_string));
+    args
 }
 
 fn add_cli_tail(state: &State, args: &mut Vec<String>) {

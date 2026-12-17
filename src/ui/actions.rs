@@ -744,6 +744,8 @@ pub fn act(app: &mut App, window: &MainWindow, action: &str, arg: &str) {
             let (repo, name) = split2(arg);
             app.add_repo_source(&repo, &name, "", None, false);
         }
+        "pw-repo-install" => app.install_portwatch_repo(arg),
+        "pw-repo-source" => app.source_portwatch_repo(arg, true),
 
         // ---- components
         "comp-auto" => {

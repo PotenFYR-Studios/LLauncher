@@ -1127,10 +1127,10 @@ fn library(ui: &Ui, b: &mut Bridge) {
         }
         if matches!(i.kind, InstallKind::Clone { .. }) {
             actions.push(action("Pull updates", icon::GIT_BRANCH, "pull-clone", &i.id, 0, !busy));
-            if crate::app::ops::build_method(i).is_some() {
-                actions.push(action("Build", icon::HAMMER, "build-install", &i.id, 0, !busy));
-            }
             actions.push(action("Clean", icon::BROOM, "clean-clone", &i.id, 0, !busy));
+        }
+        if crate::app::ops::build_method(i).is_some() {
+            actions.push(action("Build", icon::HAMMER, "build-install", &i.id, 0, !busy));
         }
         actions.push(action("Open", icon::FOLDER_OPEN, "open-path", i.path.display().to_string(), 0, true));
         actions.push(action("Launch settings", icon::SLIDERS, "expand-install", &i.id, 2, true));
@@ -1153,7 +1153,10 @@ fn library(ui: &Ui, b: &mut Bridge) {
             env: s(&i.env),
             storage: s(i.isolation.id()),
             storage_info: s({
-                let (data, cache) = (app.st.build_data_dir(i), app.st.build_cache_dir(i));
+                let (data, cache) = (
+                    if i.layout == crate::library::Layout::Larp { app.st.build_data_dir(i) } else { app.st.generic_data_dir(i) },
+                    app.st.build_cache_dir(i),
+                );
                 let what = match i.isolation {
                     crate::core::library::Isolation::Shared => "Uses the common Proton prefix, settings, saves and shader caches. Fine for one build at a time; switching builds rebuilds shaders.",
                     crate::core::library::Isolation::Caches => "Common prefix, settings and saves; its own translated shaders and pipelines, so switching back and forth keeps them warm.",
@@ -1527,8 +1530,15 @@ fn portwatch_page(ui: &Ui, b: &mut Bridge) {
         let ef = &e.effort;
         let id = ef.id.clone();
         let mut chips = vec![chip(&ef.tier, VIOLET), chip(&e.stage, CYAN)];
-        if let Some(g) = &ef.gpu {
-            chips.push(chip(g.join("/"), MUTED));
+        let (platforms, vendors) = ef.support(e.lab.as_ref());
+        for platform in platforms {
+            chips.push(chip(&platform, if platform.eq_ignore_ascii_case("linux") { GOOD } else { MUTED }));
+        }
+        for vendor in vendors {
+            chips.push(chip(vendor, MUTED));
+        }
+        if ef.repo.as_deref().is_some_and(|r| !r.is_empty()) {
+            chips.push(chip("source", MUTED));
         }
         if !e.available {
             chips.push(chip(if e.reason.to_lowercase().contains("dmca") { "taken down (DMCA)".to_string() } else { clip(&e.reason, 34) }, BAD));
@@ -1599,7 +1609,7 @@ fn portwatch_page(ui: &Ui, b: &mut Bridge) {
                 e.available && !fetching && !app.task_running(),
             ));
             acts.push(action(if known { "In your sources" } else { "Add to sources" }, icon::PLUS, "pw-add", &ef.name, 0, !known));
-            acts.push(action("Clone", icon::GIT_BRANCH, "pw-clone", &ef.name, 4, e.available && !app.task_running()));
+            acts.push(action("From source", icon::GIT_BRANCH, "pw-clone", &ef.name, 0, e.available && !app.task_running()));
         }
         projects.push(Project {
             id: s(&id),
@@ -1630,29 +1640,64 @@ fn portwatch_page(ui: &Ui, b: &mut Bridge) {
     }
     ui.set_projects(lists.list("projects", projects));
 
-    let ranked = feed.lab.ranked();
-    let top = ranked.iter().filter_map(|b| b.lab.as_ref().map(|l| l.score)).fold(1.0f64, f64::max);
+    let busy = app.task_running();
+    let scored = feed.lab.scored();
+    let top = scored.iter().filter_map(|b| b.lab.as_ref().map(|l| l.score)).fold(1.0f64, f64::max);
     ui.set_lab_head(s(format!(
         "{} testers · {} reports · updated {}. Community test results, not the project ranking.",
         util::count(feed.lab.totals.testers), util::count(feed.lab.totals.reports), feed.lab.updated
     )));
+    let query = app.portwatch_query.trim().to_lowercase();
+    let gpu_filter = app.portwatch_gpu.to_lowercase();
+    let ranked: Vec<portwatch::LabBuild> = feed
+        .lab
+        .ranked()
+        .into_iter()
+        .filter(|l| {
+            (gpu_filter == "all"
+                || gpu_filter == "any"
+                || l.vendors().iter().any(|v| v.to_lowercase() == gpu_filter))
+                && (query.is_empty()
+                    || l.name.to_lowercase().contains(&query)
+                    || l.repo.as_deref().unwrap_or("").to_lowercase().contains(&query))
+        })
+        .collect();
+    let total_lab = feed.lab.builds.len();
+    ui.set_pw_lab_count(s(if ranked.len() == total_lab {
+        format!("Lab builds · {total_lab}")
+    } else {
+        format!("Lab builds · {} of {total_lab}", ranked.len())
+    }));
     let lab: Vec<LabRow> = ranked
         .iter()
-        .take(50)
         .enumerate()
         .map(|(i, l)| {
             let score = l.lab.as_ref().map(|x| x.score).unwrap_or(0.0);
+            let scored = score > 0.0;
             let has_repo = l.repo.as_deref().map(|r| !r.is_empty()).unwrap_or(false);
+            let arg = format!("{}|{}", l.repo.clone().unwrap_or_default(), l.name);
+            let known = l.repo.as_ref().is_some_and(|r| app.st.library.sources.iter().any(|x| x.repo.eq_ignore_ascii_case(r)));
             let acts = if has_repo {
-                vec![action("Add to sources", icon::PLUS, "pw-add-repo", format!("{}|{}", l.repo.clone().unwrap_or_default(), l.name), 0, true)]
+                vec![
+                    action("Install", icon::DOWNLOAD_SIMPLE, "pw-repo-install", &arg, 1, !busy),
+                    action("Source", icon::GIT_BRANCH, "pw-repo-source", &arg, 0, !busy),
+                    action(if known { "In sources" } else { "Add" }, icon::PLUS, "pw-add-repo", &arg, 0, !known),
+                ]
             } else {
                 Vec::new()
             };
+            let (platforms, vendors) = l.support();
+            let platform_chips: Vec<Chip> = platforms.iter().map(|p| chip(p, if p.eq_ignore_ascii_case("linux") { GOOD } else { MUTED })).collect();
+            let vendor_chips: Vec<Chip> = vendors.iter().map(|v| chip(v, MUTED)).collect();
             LabRow {
                 rank: i as i32 + 1,
                 name: s(&l.name),
                 status: s(&l.status),
-                status_tone: if l.status == "available" { GOOD } else { MUTED },
+                status_tone: match l.status.as_str() {
+                    "testing" => GOOD,
+                    "held" => WARN,
+                    _ => MUTED,
+                },
                 reached: s(l.lab.as_ref().map(|x| x.reached.as_str()).unwrap_or("")),
                 fps: s(match &l.fps_range {
                     Some(r) if r.len() == 2 => format!("{:.0}–{:.0}", r[0], r[1]),
@@ -1668,9 +1713,11 @@ fn portwatch_page(ui: &Ui, b: &mut Bridge) {
                     None => MUTED,
                 },
                 note: s(if has_repo { "" } else { "no repository" }),
-                score: (score / top) as f32,
+                score: if scored { (score / top) as f32 } else { 0.0 },
                 score_tone: if score >= 90.0 { ACCENT } else if score >= 80.0 { CYAN } else { MUTED },
-                score_text: s(format!("{score:.0}")),
+                score_text: s(if scored { format!("{score:.0}") } else { "—".to_string() }),
+                platforms: lists.list(&format!("lab-os:{i}"), platform_chips),
+                vendors: lists.list(&format!("lab-gpu:{i}"), vendor_chips),
                 actions: lists.list(&format!("lab-act:{i}"), acts),
             }
         })
@@ -2278,7 +2325,7 @@ fn toolkit_page(ui: &Ui, b: &mut Bridge) {
                 if is_source {
                     let prereqs = crate::core::toolkit::build_prereqs(i);
                     let missing: Vec<String> = prereqs.iter().filter(|p| !p.1).map(|p| p.0.clone()).collect();
-                    let text = if prereqs.is_empty() { "No recognised build script yet; check build.sh / Cargo.toml / CMakeLists.txt or set a start command.".into() } else if missing.is_empty() { format!("Prerequisites ready: {}.", prereqs.iter().map(|p| p.0.clone()).collect::<Vec<_>>().join(", ")) } else { format!("Missing: {}. Tools: {}.", missing.join(", "), prereqs.iter().map(|p| format!("{} → {}", p.0, p.2)).collect::<Vec<_>>().join("; ")) };
+                    let text = if prereqs.is_empty() { "No recognised build script yet; check build.sh / Cargo.toml / CMakeLists.txt / Makefile / package.json… or set a start command.".into() } else if missing.is_empty() { format!("Prerequisites ready: {}.", prereqs.iter().map(|p| p.0.clone()).collect::<Vec<_>>().join(", ")) } else { format!("Missing: {}. Install: {}.", missing.join(", "), prereqs.iter().filter(|p| !p.1).map(|p| format!("{} → {}", p.0, p.2)).collect::<Vec<_>>().join("; ")) };
                     let mut acts = Vec::new();
                     if crate::app::ops::build_method(i).is_some() {
                         acts.push(action("Build now", icon::HAMMER, "build-install", &i.id, 4, !app.task_running()));
