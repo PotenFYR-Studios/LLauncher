@@ -2223,7 +2223,7 @@ fn settings(ui: &Ui, b: &mut Bridge) {
                 brows.push(FileRow {
                     name: s(format!("Leftover: {}", dir.file_name().unwrap_or_default().to_string_lossy())),
                     size: s(util::human_bytes(size)),
-                    info: s("From a build that is no longer in the library. Saves inside are backed up before deleting."),
+                    info: s("From a build that is no longer in the library. Saves and storage are kept and backed up."),
                     path: s(path_text(&dir)),
                     actions: lists.list(
                         &format!("bst-left:{}", dir.display()),

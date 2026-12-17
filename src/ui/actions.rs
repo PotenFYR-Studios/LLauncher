@@ -585,7 +585,7 @@ pub fn act(app: &mut App, window: &MainWindow, action: &str, arg: &str) {
             app.ask(
                 format!("Delete {} and its data", install.name),
                 format!(
-                    "Delete the build folder {} and its own data {} (its Proton prefix, settings.ini and saves)?\n\nIts saves are zipped into the save backups first. The common folders and other builds are not touched.",
+                    "Delete the build folder {} and its extra data {} (settings, prefix copies and caches)?\n\nSaves and storage are backed up and kept; the build folder itself is removed. The common folders and other builds are not touched.",
                     install.path.display(),
                     data.display()
                 ),
@@ -643,7 +643,7 @@ pub fn act(app: &mut App, window: &MainWindow, action: &str, arg: &str) {
         "clear-build-caches" => app.ask_clear_build_caches(arg, false),
         "delete-build-leftover" => app.ask(
             "Delete leftover build data",
-            format!("Delete {arg}?\n\nIt belonged to a build that is no longer in the library. Any saves inside are zipped into the save backups first."),
+            format!("Delete {arg}?\n\nIt belonged to a build that is no longer in the library. Saves and storage inside are backed up and kept; other data is removed."),
             "Delete",
             ConfirmAction::DeleteBuildLeftover(PathBuf::from(arg)),
         ),

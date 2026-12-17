@@ -961,28 +961,64 @@ impl App {
         }
     }
 
-    /// Remove a deleted build's own data folder, backing up its saves first.
+    /// Remove a deleted build's own data folder. Saves and storage folders are
+    /// backed up and kept; only settings, prefix copies, temp and caches go.
     pub fn delete_build_data(&mut self, dir: &Path) {
         let mut kept = Vec::new();
-        // find_named_dirs skips links, so a save folder linked to the vault is
-        // never zipped and cleared here; the delete below removes only the link.
+        let mut backups = Vec::new();
         for saves_dir in find_named_dirs(dir, "saves", 4) {
             if saves::is_link(&saves_dir) {
                 continue;
             }
-            if let Ok((zip, _)) = saves::wipe(&self.st, &saves_dir) {
+            let storage = saves_dir.parent().map(|p| p.join("storage")).filter(|p| p.is_dir());
+            let loc = saves::Location {
+                key: saves_dir.display().to_string(),
+                label: dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+                saves: saves_dir.clone(),
+                storage,
+                exists: true,
+                linked: false,
+                foreign_link: None,
+            };
+            if let Ok((zip, _)) = saves::backup_location(&self.st, &loc) {
                 self.copy_backup(&zip);
-                kept.push(zip.file_name().unwrap_or_default().to_string_lossy().to_string());
+                backups.push(zip.file_name().unwrap_or_default().to_string_lossy().to_string());
+            }
+            kept.push(saves_dir.display().to_string());
+        }
+        if kept.is_empty() {
+            for storage in find_named_dirs(dir, "storage", 4) {
+                kept.push(storage.display().to_string());
             }
         }
-        match cleanup::delete(dir) {
-            Ok(b) => self.toast(format!(
-                "Removed {} ({}).{}",
-                dir.display(),
-                util::human_bytes(b),
-                if kept.is_empty() { String::new() } else { format!(" Its saves were backed up first: {}.", kept.join(", ")) }
-            )),
-            Err(e) => self.report_error("Could not remove the folder", e),
+        let before = util::dir_size(dir, 8);
+        match prune_keeping_saves(dir) {
+            Ok(keeps) => {
+                let kept_self = keeps || dir.exists();
+                let after = util::dir_size(dir, 8);
+                let freed = before.saturating_sub(after);
+                if kept_self {
+                    self.toast_tone(
+                        format!(
+                            "Deleted {} of extra data from {}.{}",
+                            util::human_bytes(freed),
+                            dir.display(),
+                            if kept.is_empty() {
+                                String::new()
+                            } else {
+                                format!(
+                                    " Saves/storage were kept{}.",
+                                    if backups.is_empty() { String::new() } else { format!(" and backed up as {}", backups.join(", ")) }
+                                )
+                            }
+                        ),
+                        2,
+                    );
+                } else {
+                    self.toast(format!("Removed {} ({}).", dir.display(), util::human_bytes(freed)));
+                }
+            }
+            Err(e) => self.report_error("Could not remove the extra data", e),
         }
         self.sizes.invalidate();
     }
@@ -2498,6 +2534,21 @@ impl App {
                 );
                 return;
             }
+            // A local build folder may keep its own saves/storage beside the
+            // program (outside the launcher's known data paths). Never delete
+            // a folder that directly holds them.
+            let inside_saves: Vec<PathBuf> = find_named_dirs(&real, "saves", 4);
+            if let Some(first) = inside_saves.first() {
+                self.report_error(
+                    "This folder holds saves",
+                    format!(
+                        "{} contains the saves folder {}.\n\nDeleting the build folder would delete your saves, so it was not deleted. Use \"Forget\" to remove it from the library and keep the files.",
+                        install.path.display(),
+                        first.display()
+                    ),
+                );
+                return;
+            }
         }
         let leftover = match &install.kind {
             InstallKind::Release { asset, .. } => Some(lib.join(".downloads").join(asset)),
@@ -3327,6 +3378,44 @@ fn find_named_dirs(root: &Path, name: &str, depth: usize) -> Vec<PathBuf> {
     out
 }
 
+/// Delete everything under `root` except folders named `saves` or `storage`
+/// (links are removed as links, never followed). Returns whether anything was
+/// kept; removes `root` itself when nothing is kept.
+fn prune_keeping_saves(root: &Path) -> Result<bool, String> {
+    fn walk(path: &Path) -> Result<bool, String> {
+        let mut kept = false;
+        let entries = std::fs::read_dir(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        for entry in entries.flatten() {
+            let p = entry.path();
+            let name = entry.file_name();
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_symlink() {
+                let _ = std::fs::remove_file(&p).or_else(|_| std::fs::remove_dir(&p));
+                continue;
+            }
+            if ft.is_dir() {
+                if name == "saves" || name == "storage" {
+                    kept = true;
+                    continue;
+                }
+                if walk(&p)? {
+                    kept = true;
+                } else {
+                    let _ = std::fs::remove_dir(&p);
+                }
+            } else {
+                std::fs::remove_file(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+            }
+        }
+        Ok(kept)
+    }
+    let kept = walk(root)?;
+    if !kept {
+        let _ = std::fs::remove_dir(root);
+    }
+    Ok(kept)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3382,6 +3471,25 @@ mod tests {
         assert!(find_named_dirs(&a, "saves", 4).is_empty());
         cleanup::delete(&a).unwrap();
         assert!(vault.join("slot1.sav").is_file(), "the vault survives deleting a linked build");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn deleting_data_keeps_saves_and_storage() {
+        let root = std::env::temp_dir().join(format!("llauncher-keep-saves-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("7952987A").join("saves")).unwrap();
+        std::fs::create_dir_all(root.join("7952987A").join("storage")).unwrap();
+        std::fs::create_dir_all(root.join("temp")).unwrap();
+        std::fs::write(root.join("7952987A").join("saves").join("slot.sav"), b"progress").unwrap();
+        std::fs::write(root.join("7952987A").join("storage").join("cloud.dat"), b"cloud").unwrap();
+        std::fs::write(root.join("settings.ini"), b"key = value").unwrap();
+        std::fs::write(root.join("temp").join("junk"), b"junk").unwrap();
+        assert!(prune_keeping_saves(&root).unwrap());
+        assert!(root.join("7952987A").join("saves").join("slot.sav").is_file());
+        assert!(root.join("7952987A").join("storage").join("cloud.dat").is_file());
+        assert!(!root.join("settings.ini").exists());
+        assert!(!root.join("temp").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

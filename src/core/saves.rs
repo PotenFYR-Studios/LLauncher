@@ -140,11 +140,27 @@ pub fn discover(state: &State) -> Vec<Location> {
             continue;
         }
         for data in [
+            state.generic_data_dir(install),
+            state.generic_data_dir(install).join("data"),
             install.path.join("local").join("data"),
             install.path.join("data"),
             install.path.join("state").join("data"),
         ] {
             push_data_root(&mut out, &mut seen, &vault, &install.name, &data);
+        }
+    }
+    // Data folders left behind by builds removed from the library; their
+    // saves/storage are kept there, so keep them visible and restorable.
+    let known: std::collections::HashSet<String> = state.library.installs.iter().map(|i| i.id.clone()).collect();
+    if let Ok(entries) = fs::read_dir(state.base_data_dir().join("builds")) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if known.contains(&name) || !entry.path().is_dir() {
+                continue;
+            }
+            for data in [entry.path(), entry.path().join("data")] {
+                push_data_root(&mut out, &mut seen, &vault, &format!("Kept saves · {name}"), &data);
+            }
         }
     }
 
