@@ -459,7 +459,11 @@ pub fn act(app: &mut App, window: &MainWindow, action: &str, arg: &str) {
             "Write files",
             ConfirmAction::ExportProfile,
         ),
-        "section" => app.options_section = arg.to_string(),
+        "section" => {
+            app.options_section = arg.to_string();
+            app.st.prefs.options_section = arg.to_string();
+            app.st.save_prefs();
+        }
         "reload-settings" => {
             app.refresh_catalog();
             app.reload_env();
@@ -744,13 +748,23 @@ pub fn act(app: &mut App, window: &MainWindow, action: &str, arg: &str) {
             open_url(&site);
         }
         "pw-view" => app.portwatch_view = arg.to_string(),
-        "pw-unavailable" => app.show_unavailable = arg == "1",
+        "pw-unavailable" => {
+            app.show_unavailable = arg == "1";
+            app.st.prefs.pw_unavailable = app.show_unavailable;
+            app.st.save_prefs();
+        }
         "pw-reset" => {
             app.portwatch_query.clear();
             app.portwatch_gpu = "all".into();
             app.portwatch_tier = "all".into();
             app.portwatch_sort = "rank".into();
             app.show_unavailable = true;
+            app.st.prefs.pw_query.clear();
+            app.st.prefs.pw_gpu = "all".into();
+            app.st.prefs.pw_tier = "all".into();
+            app.st.prefs.pw_sort = "rank".into();
+            app.st.prefs.pw_unavailable = true;
+            app.st.save_prefs();
         }
         "pw-expand" => {
             app.portwatch_expanded = if app.portwatch_expanded.as_deref() == Some(arg) { None } else { Some(arg.to_string()) };
@@ -1165,9 +1179,21 @@ fn text_changed(app: &mut App, field: &str, value: &str) {
                 app.portwatch_next = app.st.prefs.portwatch_last + app.st.prefs.portwatch_interval_min * 60;
             }
         }
-        "pw-query" => app.portwatch_query = value.to_string(),
-        "pw-gpu" => app.portwatch_gpu = value.to_lowercase(),
-        "pw-tier" => app.portwatch_tier = value.to_lowercase(),
+        "pw-query" => {
+            app.portwatch_query = value.to_string();
+            app.st.prefs.pw_query = value.to_string();
+            app.st.save_prefs();
+        }
+        "pw-gpu" => {
+            app.portwatch_gpu = value.to_lowercase();
+            app.st.prefs.pw_gpu = app.portwatch_gpu.clone();
+            app.st.save_prefs();
+        }
+        "pw-tier" => {
+            app.portwatch_tier = value.to_lowercase();
+            app.st.prefs.pw_tier = app.portwatch_tier.clone();
+            app.st.save_prefs();
+        }
         "pw-sort" => {
             app.portwatch_sort = match value {
                 "Lab score" => "lab",
@@ -1176,7 +1202,9 @@ fn text_changed(app: &mut App, field: &str, value: &str) {
                 "Commits this week" => "activity",
                 _ => "rank",
             }
-            .into()
+            .into();
+            app.st.prefs.pw_sort = app.portwatch_sort.clone();
+            app.st.save_prefs();
         }
         "github-token" => {
             app.st.prefs.github_token = value.trim().to_string();
@@ -1204,6 +1232,8 @@ fn text_changed(app: &mut App, field: &str, value: &str) {
         "shader-jobs" => {
             if let Ok(v) = value.parse::<u32>() {
                 app.shader_jobs = v.clamp(1, 64);
+                app.st.prefs.shader_jobs = app.shader_jobs;
+                app.st.save_prefs();
             }
         }
         _ => {}

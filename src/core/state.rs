@@ -102,6 +102,8 @@ pub struct Prefs {
     pub min_free_gb: u32,
     /// When each build was last played (install id → unix seconds).
     pub last_played: std::collections::BTreeMap<String, u64>,
+    /// Shader worker threads (0 = all logical cores).
+    pub shader_jobs: u32,
     /// Recent play sessions with frame-rate statistics, newest last.
     pub sessions: Vec<crate::core::perf::Session>,
     /// Desktop notifications (update found, install done, crash) when the
@@ -118,6 +120,15 @@ pub struct Prefs {
     pub bench_secs: u32,
     /// The old managed block of linux.env was moved into `overrides`.
     pub migrated_managed_block: bool,
+    /// One-time repair of empty per-build profiles written by older builds.
+    pub profiles_migrated: bool,
+    /// Video -> All options selected section.
+    pub options_section: String,
+    pub pw_query: String,
+    pub pw_gpu: String,
+    pub pw_tier: String,
+    pub pw_sort: String,
+    pub pw_unavailable: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -180,6 +191,7 @@ impl Default for Prefs {
             last_auto_clean: 0,
             min_free_gb: 10,
             last_played: Default::default(),
+            shader_jobs: 0,
             sessions: Vec::new(),
             notifications: true,
             backup_every_hours: 0,
@@ -188,6 +200,13 @@ impl Default for Prefs {
             save_sync_dir: String::new(),
             bench_secs: 120,
             migrated_managed_block: false,
+            profiles_migrated: false,
+            options_section: String::new(),
+            pw_query: String::new(),
+            pw_gpu: "all".into(),
+            pw_tier: "all".into(),
+            pw_sort: "rank".into(),
+            pw_unavailable: true,
         }
     }
 }
@@ -278,17 +297,36 @@ impl State {
             state.linux_env = fallback.join("config").join("linux.env");
             state.accounts_root = fallback.join("accounts");
         }
-        // With per-build profiles on, the active build's own profile wins over
-        // the global copy left in launcher.json.
-        if state.prefs.per_build_profiles
-            && let Some(profile) = state.library.active_install().and_then(|i| i.profile.clone()) {
-                state.prefs.overrides = profile;
+        // One-time repair: older launchers stored an empty `{}` profile for
+        // never-configured builds, which then wiped the saved launcher options
+        // on load. Treat those as unset; later empty profiles are intentional.
+        let mut profiles_changed = false;
+        if !state.prefs.profiles_migrated {
+            for install in &mut state.library.installs {
+                if install.profile.as_ref().is_some_and(|p| p.is_empty()) {
+                    install.profile = None;
+                    profiles_changed = true;
+                }
             }
+            state.prefs.profiles_migrated = true;
+        }
+        // With per-build profiles on, the active build's own profile wins over
+        // the global copy left in launcher.json — unless the stored profile is
+        // an empty placeholder while the global one has values (stale data).
+        if state.prefs.per_build_profiles
+            && let Some(profile) = state.library.active_install().and_then(|i| i.profile.clone())
+            && (!profile.is_empty() || state.prefs.overrides.is_empty())
+        {
+            state.prefs.overrides = profile;
+        }
         // Forget history of builds that were deleted; a stale id shows up as
         // "last played" for something that is no longer installed.
         let before = state.prefs.last_played.len();
         state.prefs.last_played.retain(|id, _| state.library.installs.iter().any(|i| &i.id == id));
-        if state.prefs.last_played.len() != before {
+        if state.prefs.last_played.len() != before || profiles_changed {
+            if profiles_changed {
+                let _ = state.library.save(&state.library_path);
+            }
             state.save_prefs();
         }
         state

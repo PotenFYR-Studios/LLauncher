@@ -36,12 +36,25 @@ impl Opt {
     }
 
     pub fn env_var(&self) -> Option<String> {
-        let marker = "LARP_";
-        // "LARP_X wins over it" names the variable; other LARP_ names in the
-        // text (paths, helpers) are only mentioned.
-        let idx = match self.effect.find(" wins over it") {
-            Some(end) => self.effect[..end].rfind(marker)?,
-            None => self.effect.find(marker)?,
+        // Every layer fork uses its own prefix (LARP_, VICTORYX_, VICTORY_,
+        // VODKA_); "X wins over it" names the variable, while other names in
+        // the text (paths, helpers) are only mentioned.
+        const PREFIXES: &[&str] = &["LARP_", "VICTORYX_", "VICTORY_", "VODKA_"];
+        let text = match self.effect.rfind(" wins over it") {
+            Some(end) => &self.effect[..end],
+            None => self.effect.as_str(),
+        };
+        let mut best: Option<(usize, &str)> = None;
+        for prefix in PREFIXES {
+            if let Some(i) = text.rfind(prefix)
+                && best.is_none_or(|(at, _)| i > at)
+            {
+                best = Some((i, prefix));
+            }
+        }
+        let (idx, marker) = match best {
+            Some(v) => v,
+            None => (text.find("LARP_")?, "LARP_"),
         };
         let rest = &self.effect[idx..];
         let name: String = rest

@@ -40,7 +40,7 @@ fn scan_ascii_keys(data: &[u8], prefixes: &[&str], out: &mut BTreeSet<String>) {
     // Builds sometimes pack constant names end to end ("LARP_CONTROLSLARP_PROMPTS")
     // in a string table, so search for each prefix anywhere and split a run at
     // the next vendor-tag prefix.
-    const BOUNDARY: &[&str] = &["LARP_", "VODKA_", "VICTORY_", "VKD3D_", "DXVK_", "RADV_", "MESA_", "STEAM_COMPAT_"];
+    const BOUNDARY: &[&str] = &["LARP_", "VODKA_", "VICTORY_", "VICTORYX_", "VKD3D_", "DXVK_", "RADV_", "MESA_", "STEAM_COMPAT_"];
     for prefix in prefixes {
         let p = prefix.as_bytes();
         if p.is_empty() || data.len() < p.len() {
@@ -106,8 +106,8 @@ pub fn scan(root: &Path, layout: Option<Layout>, name: &str) -> Caps {
     let layout = layout.unwrap_or_else(|| crate::library::detect_layout(root));
     let mut caps = Caps { name: name.to_string(), layout: Some(layout.clone()), ..Default::default() };
     const PREFIXES: &[&str] = &[
-        "LARP_", "VODKA_", "VICTORY_", "VKD3D_", "DXVK_", "PROTON", "RADV_", "MESA_", "WINE",
-        "STEAM_COMPAT_", "SDL_",
+        "LARP_", "VODKA_", "VICTORY_", "VICTORYX_", "VKD3D_", "DXVK_", "PROTON", "RADV_", "MESA_", "WINE",
+        "STEAM_COMPAT_", "SDL_", "GAME_", "GTA_",
     ];
     let scan_exe = |path: &Path, keys: &mut BTreeSet<String>| {
         if path.is_file() {

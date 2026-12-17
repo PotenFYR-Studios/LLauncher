@@ -574,9 +574,21 @@ impl App {
         } else {
             st.prefs.portwatch_last + st.prefs.portwatch_interval_min.clamp(5, 1_440) * 60
         };
-        let options_section = catalog.options.first().map(|o| o.section.clone()).unwrap_or_else(|| "picture".into());
+        let options_section = if !st.prefs.options_section.is_empty()
+            && catalog.options.iter().any(|o| o.section == st.prefs.options_section)
+        {
+            st.prefs.options_section.clone()
+        } else {
+            catalog.options.first().map(|o| o.section.clone()).unwrap_or_else(|| "picture".into())
+        };
         let saves_export = format!("~/{}", saves::export_name());
         let all_flavors = st.prefs.all_flavors;
+        let shader_jobs = if st.prefs.shader_jobs == 0 { threads } else { st.prefs.shader_jobs.clamp(1, 64) };
+        let pw_query = st.prefs.pw_query.clone();
+        let pw_gpu = st.prefs.pw_gpu.clone();
+        let pw_tier = st.prefs.pw_tier.clone();
+        let pw_sort = st.prefs.pw_sort.clone();
+        let pw_unavailable = st.prefs.pw_unavailable;
 
         let mut app = Self {
             st,
@@ -617,7 +629,7 @@ impl App {
             settings_backup_done: false,
             resolved_env: None,
             last_launch: None,
-            shader_jobs: threads,
+            shader_jobs,
             facts: Facts::empty(),
             comp_status: Vec::new(),
             comp_rx: None,
@@ -636,13 +648,13 @@ impl App {
             clean_rx: None,
             smart_clean_at: None,
             window_hidden: false,
-            portwatch_query: String::new(),
-            portwatch_gpu: "all".into(),
-            portwatch_tier: "all".into(),
-            portwatch_sort: "rank".into(),
+            portwatch_query: pw_query,
+            portwatch_gpu: pw_gpu,
+            portwatch_tier: pw_tier,
+            portwatch_sort: pw_sort,
             portwatch_view: "projects".into(),
             portwatch_expanded: None,
-            show_unavailable: true,
+            show_unavailable: pw_unavailable,
             source_releases: Default::default(),
             source_rx: Vec::new(),
             selected_source: None,

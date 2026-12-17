@@ -64,7 +64,9 @@ impl App {
                     i.profile = Some(current);
                 }
             self.st.library.active = Some(install.id.clone());
-            if let Some(p) = install.profile.clone() {
+            if let Some(p) = install.profile.clone()
+                && (!p.is_empty() || self.st.prefs.overrides.is_empty())
+            {
                 self.st.prefs.overrides = p;
             }
             self.st.save_library();

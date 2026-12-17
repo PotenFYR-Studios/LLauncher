@@ -101,26 +101,29 @@ pub fn base_env(state: &State, env: &EnvFile) -> Vec<(String, String)> {
         ) {
             continue;
         }
-        if !supported(&key) {
-            continue;
-        }
+        // Pass the user's environment untouched (apart from the paths the
+        // launcher resolves above): unknown vars are harmless and custom ones
+        // such as wrappers must reach the build too.
         out.push((key, value));
     }
-    // The launcher profile has the last word, but only variables the active
-    // build actually reads are passed to it.
+    // The launcher profile has the last word over the user's environment.
     let overrides: Vec<(String, String)> = state
         .prefs
         .overrides
         .iter()
-        .filter_map(|(k, v)| {
+        .map(|(k, v)| {
             let target = if supported(k) {
-                Some(k.clone())
+                k.clone()
             } else if let Some(rest) = k.strip_prefix("LARP_") {
-                ["VICTORYX_", "VODKA_"].iter().map(|p| format!("{p}{rest}")).find(|c| supported(c))
+                ["VICTORYX_", "VICTORY_", "VODKA_"]
+                    .iter()
+                    .map(|p| format!("{p}{rest}"))
+                    .find(|c| supported(c))
+                    .unwrap_or_else(|| k.clone())
             } else {
-                None
+                k.clone()
             };
-            target.map(|t| (t, v.clone()))
+            (target, v.clone())
         })
         .collect();
     for (key, value) in &overrides {
@@ -500,14 +503,17 @@ pub fn plan_generic(
             set_default_env(&mut envs, &key, value);
         }
         if let Some(path) = state.settings_ini() {
-            let mapped = mapped_overrides(&state.prefs.overrides, |k| caps.supports(k) || !caps.scanned);
-            sync_settings_overrides(&path, &mapped, &mut envs);
+            // Use the original profile keys so a LARP_* setting still matches a
+            // catalog entry whose comment names LARP_*, even on a fork that
+            // receives the value through VICTORYX_* in the environment.
+            sync_settings_overrides(&path, &state.prefs.overrides, &mut envs);
         }
         let prompt = state
             .prefs
             .overrides
             .get("LARP_PROMPTS")
-            .or_else(|| state.prefs.overrides.get("VICTORYX_PROMPTS"));
+            .or_else(|| state.prefs.overrides.get("VICTORYX_PROMPTS"))
+            .or_else(|| state.prefs.overrides.get("VICTORY_PROMPTS"));
         if let Some(prompt) = prompt {
             apply_bindings_prompt(&install.path, prompt);
         }
@@ -748,23 +754,27 @@ fn is_path_var(key: &str) -> bool {
 }
 
 /// Translate launcher profile keys for the active build: keep supported keys,
-/// and map a LARP_* setting to VICTORYX_* / VODKA_* when the build reads that
-/// prefix instead. Unsupported keys are dropped, not forwarded.
+/// and map a LARP_* setting to VICTORYX_* / VICTORY_* / VODKA_* when the build
+/// reads that prefix; otherwise keep the original key so the build still sees it.
 pub fn mapped_overrides(
     overrides: &std::collections::BTreeMap<String, String>,
     supported: impl Fn(&str) -> bool,
 ) -> std::collections::BTreeMap<String, String> {
     overrides
         .iter()
-        .filter_map(|(k, v)| {
+        .map(|(k, v)| {
             let target = if supported(k) {
-                Some(k.clone())
+                k.clone()
             } else if let Some(rest) = k.strip_prefix("LARP_") {
-                ["VICTORYX_", "VODKA_"].iter().map(|p| format!("{p}{rest}")).find(|c| supported(c))
+                ["VICTORYX_", "VICTORY_", "VODKA_"]
+                    .iter()
+                    .map(|p| format!("{p}{rest}"))
+                    .find(|c| supported(c))
+                    .unwrap_or_else(|| k.clone())
             } else {
-                None
+                k.clone()
             };
-            target.map(|t| (t, v.clone()))
+            (target, v.clone())
         })
         .collect()
 }
@@ -862,7 +872,7 @@ pub fn component_env_defaults(install: &crate::library::Install, caps: &crate::b
 pub fn sync_settings_overrides(
     path: &Path,
     overrides: &std::collections::BTreeMap<String, String>,
-    envs: &mut Vec<(String, String)>,
+    _envs: &mut Vec<(String, String)>,
 ) {
     use crate::settings::Catalog;
     let mut catalog = Catalog::load(path);
@@ -871,17 +881,20 @@ pub fn sync_settings_overrides(
     }
     let mut changed = false;
     for (var, raw) in overrides {
-        let Some(opt) = catalog.options.iter().find(|o| o.env_var().as_deref() == Some(var.as_str())) else {
+        let Some(opt) = catalog.options.iter().find(|o| {
+            o.env_var().as_deref().is_some_and(|ev| ev == var || same_env_suffix(ev, var))
+        }) else {
             continue;
         };
         if opt.values.is_empty() {
             continue;
         }
         let choice = opt.values.iter().find(|v| v.eq_ignore_ascii_case(raw.trim())).cloned();
-        // The value is handled by settings.ini (or is invalid for this build);
-        // never also pass it through the launch environment.
-        envs.retain(|(k, _)| k != var);
+        // An unrecognised value (e.g. LARP_FRAME_GENERATOR=mvfg, which this
+        // build takes only from the environment) must stay in the launch env.
         let Some(choice) = choice else { continue };
+        // Keep the environment variable as well: it works even if the build
+        // reads a different settings.ini location than the launcher found.
         if choice.eq_ignore_ascii_case("default") {
             continue;
         }
@@ -900,6 +913,15 @@ pub fn sync_settings_overrides(
         }
         let _ = catalog.save();
     }
+}
+
+/// `LARP_UPSCALER` and `VICTORYX_UPSCALER` name the same build option.
+fn same_env_suffix(a: &str, b: &str) -> bool {
+    fn strip(s: &str) -> &str {
+        const P: &[&str] = &["LARP_", "VICTORYX_", "VICTORY_", "VODKA_"];
+        P.iter().find_map(|p| s.strip_prefix(p)).unwrap_or(s)
+    }
+    strip(a) == strip(b)
 }
 
 /// VODKA and forks read the prompt style from bindings.ini (`Prompts =`), not
@@ -1101,7 +1123,7 @@ mod tests {
     }
 
     #[test]
-    fn profile_values_go_to_settings_ini_and_invalid_ones_are_not_forwarded() {
+    fn profile_values_go_to_settings_ini_and_invalid_ones_stay_in_env() {
         let dir = std::env::temp_dir().join(format!("llauncher-sync-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -1120,7 +1142,14 @@ mod tests {
             ("KEEP_ME".to_string(), "1".to_string()),
         ];
         sync_settings_overrides(&ini, &overrides, &mut envs);
-        assert_eq!(envs, vec![("KEEP_ME".to_string(), "1".to_string())]);
+        assert_eq!(
+            envs,
+            vec![
+                ("LARP_UPSCALER_SCALE".to_string(), "ultra quality".to_string()),
+                ("LARP_FRAME_GENERATOR".to_string(), "mvfg".to_string()),
+                ("KEEP_ME".to_string(), "1".to_string())
+            ]
+        );
         let text = fs::read_to_string(&ini).unwrap();
         assert!(text.contains("upscaler_mode = ultra quality"));
         assert!(text.contains("frame_generator = default"));
@@ -1162,8 +1191,28 @@ mod tests {
         let mut map = std::collections::BTreeMap::new();
         map.insert("LARP_UPSCALER".to_string(), "fsr".to_string());
         map.insert("LARP_UNKNOWN".to_string(), "x".to_string());
-        let mapped = mapped_overrides(&map, |k| k.starts_with("VICTORYX_"));
+        let mapped = mapped_overrides(&map, |k| k == "VICTORYX_UPSCALER");
         assert_eq!(mapped.get("VICTORYX_UPSCALER").map(String::as_str), Some("fsr"));
-        assert!(!mapped.contains_key("LARP_UNKNOWN"));
+        assert_eq!(mapped.get("LARP_UNKNOWN").map(String::as_str), Some("x"));
+    }
+
+    #[test]
+    fn sync_keeps_env_when_value_is_not_in_settings_ini_list() {
+        let dir = std::env::temp_dir().join(format!("llauncher-sync-env-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let ini = dir.join("settings.ini");
+        fs::write(
+            &ini,
+            "[picture]\n; Frame generator. Values: default, dlss, fsr. LARP_FRAME_GENERATOR wins over it.\nframe_generator = default\n",
+        )
+        .unwrap();
+        let mut overrides = std::collections::BTreeMap::new();
+        overrides.insert("LARP_FRAME_GENERATOR".to_string(), "mvfg".to_string());
+        let mut envs = vec![("LARP_FRAME_GENERATOR".to_string(), "mvfg".to_string())];
+        sync_settings_overrides(&ini, &overrides, &mut envs);
+        assert_eq!(envs, vec![("LARP_FRAME_GENERATOR".to_string(), "mvfg".to_string())]);
+        assert!(!fs::read_to_string(&ini).unwrap().contains("frame_generator = mvfg"));
+        let _ = fs::remove_dir_all(&dir);
     }
 }
